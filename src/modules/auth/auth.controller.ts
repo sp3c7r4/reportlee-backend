@@ -75,10 +75,10 @@ export class AuthController {
 	me = async (c: Context) => {
 		const authData = c.get("authData");
 		const data = await this.authService.me(authData);
-		return sendSuccessResponse(c, {
-			message: "Authenticated user fetched successfully.",
-			data,
-		});
+		/* @info - The payload goes straight in `data`, like every other endpoint. It used to
+		 * be wrapped in { message, data }, which made this the one route a client had to
+		 * special case. */
+		return sendSuccessResponse(c, data, undefined, { log: false });
 	};
 
 	verifyEmail = async (c: Context) => {
