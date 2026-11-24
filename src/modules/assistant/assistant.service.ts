@@ -9,7 +9,12 @@ import {
 	htmlToText,
 	sanitizeReportHtml,
 } from "@/modules/report/report-sanitizer";
-import { findLiveFor, listOwn } from "@/modules/report/report.repository";
+import {
+	findLiveFor,
+	listForReview,
+	listOwn,
+} from "@/modules/report/report.repository";
+import { listRoster } from "@/modules/membership/membership.repository";
 import { resolveOrNotFound } from "@/modules/report/scope";
 import { ASSISTANT_MESSAGES, SYSTEM_RULES } from "./assistant.message";
 import type { AskBody, DraftBody } from "./assistant.schema";
@@ -136,6 +141,48 @@ export class AssistantService {
 		}
 	}
 
+	/**
+	 * @info - What the caller may already read on Review, written out as plain lines. Counts and
+	 * names only: no Report body of another person is ever sent to the model.
+	 */
+	private workspaceContext = async (
+		caller: Caller,
+		periodId?: string,
+	): Promise<string> => {
+		const db = getReader();
+		const rows = await listForReview(db, caller.workspaceId, {
+			spaceId: caller.role === "head" ? (caller.spaceId ?? 0) : null,
+			periodId: periodId === undefined ? undefined : Number(periodId),
+			limit: 100,
+			offset: 0,
+		});
+		const roster = await listRoster(db, caller.workspaceId, false);
+		const submitted = new Set(rows.map((row) => String(row.authorMembershipId)));
+		const names = (ids: string[]) => ids.join(", ");
+
+		const submittedNames = rows.map((row) => {
+			const space = row.spaceName ? ` (${row.spaceName})` : "";
+			return `${row.firstName} ${row.lastName}${space}: ${row.report.reviewStatus}, submitted ${row.report.submissionStatus}`;
+		});
+
+		const expected = roster.filter(
+			(member) => member.membership.role !== "admin",
+		);
+		const missing = expected
+			.filter((member) => !submitted.has(String(member.membership.id)))
+			.filter(
+				(member) =>
+					caller.role !== "head" || member.membership.spaceId === caller.spaceId,
+			)
+			.map((member) => `${member.firstName} ${member.lastName}`);
+
+		return [
+			`Submitted this period: ${submittedNames.length === 0 ? "nobody" : submittedNames.join("; ")}.`,
+			`Expected to report: ${expected.length}. Submitted: ${submittedNames.length}.`,
+			`Not submitted: ${missing.length === 0 ? "nobody" : names(missing)}.`,
+		].join("\n");
+	};
+
 	async askQuestion(
 		userId: number,
 		body: AskBody,
@@ -176,10 +223,18 @@ export class AssistantService {
 			used.push(String(row.id));
 		}
 
-		if (context.length === 0) {
+		/* @info - A reviewer asks Workspace questions (who has not submitted, what is the
+		 * on-time rate). Those rows are already on their Review screen, summarised here with the
+		 * same role rule, so the answer never goes beyond what the screen would show. */
+		const workspace =
+			caller.role === "staff"
+				? ""
+				: await this.workspaceContext(caller, body.periodId);
+
+		if (context.length === 0 && workspace === "") {
 			return {
 				ok: true,
-				text: "You have not submitted a Report in this Workspace yet, so there is nothing of yours to answer from.",
+				text: "You have not submitted a Report in this Workspace yet, and you do not review anyone else's. Ask me to help you write one.",
 				model: MODEL,
 				sources: [],
 			};
@@ -187,9 +242,12 @@ export class AssistantService {
 
 		const prompt = [
 			`Question: ${body.question}`,
-			"Answer only from these Reports of theirs. If the answer is not there, say so.",
-			context.join("\n\n"),
-		].join("\n\n");
+			workspace ? `What this person may review:\n${workspace}` : "",
+			context.length ? `Their own Reports:\n${context.join("\n\n")}` : "",
+			"Answer only from the material above. If the answer is not there, say so in one sentence.",
+		]
+			.filter(Boolean)
+			.join("\n\n");
 
 		try {
 			const result = await this.ask(SYSTEM_RULES, prompt);
