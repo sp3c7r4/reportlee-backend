@@ -27,3 +27,10 @@ assistantRouter.post(
 	zodEngine.validate.body(askBodySchema, { log: false }),
 	controller.ask,
 );
+
+assistantRouter.post(
+	"/chat",
+	...auth,
+	zodEngine.validate.body(askBodySchema, { log: false }),
+	controller.stream,
+);

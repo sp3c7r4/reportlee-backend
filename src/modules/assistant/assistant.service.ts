@@ -1,5 +1,5 @@
 import { createDeepSeek } from "@ai-sdk/deepseek";
-import { generateText } from "ai";
+import { generateText, streamText } from "ai";
 import { config } from "@/config";
 import { getReader } from "@/db/postgres.db";
 import { CacheService } from "@/services/cache.service";
@@ -181,6 +181,68 @@ export class AssistantService {
 			`Expected to report: ${expected.length}. Submitted: ${submittedNames.length}.`,
 			`Not submitted: ${missing.length === 0 ? "nobody" : names(missing)}.`,
 		].join("\n");
+	};
+
+	/**
+	 * @info - The streaming answer the chat screen uses. Same guards, same scoped context as
+	 * `askQuestion`; the difference is the transport, so the person watches the sentence arrive.
+	 */
+	stream = async (
+		userId: number,
+		body: AskBody,
+	): Promise<{ ok: true; text: AsyncIterable<string> } | AssistantFailure> => {
+		const workspaceId = Number(body.workspaceId);
+		const caller: Caller = await this.caller(userId, workspaceId);
+		if (!config.assistant.deepseekApiKey) {
+			return failure(503, ASSISTANT_MESSAGES.NOT_CONFIGURED);
+		}
+		if (!(await this.withinBudget(caller.membershipId))) {
+			return failure(429, ASSISTANT_MESSAGES.BUSY);
+		}
+
+		const own = await listOwn(getReader(), caller.membershipId, {
+			periodId:
+				body.periodId === undefined ? undefined : Number(body.periodId),
+			drafts: false,
+			limit: 10,
+			offset: 0,
+		});
+		const mine = own
+			.map((row) =>
+				[
+					`Report ${row.id} (${row.submissionStatus})`,
+					`Accomplishments: ${htmlToText(sanitizeReportHtml(row.accomplishments))}`,
+					`Challenges: ${htmlToText(sanitizeReportHtml(row.challenges))}`,
+					`Plans: ${htmlToText(sanitizeReportHtml(row.plans))}`,
+				].join("\n"),
+			)
+			.join("\n\n")
+			.slice(0, CONTEXT_LIMIT);
+		const workspace =
+			caller.role === "staff"
+				? ""
+				: await this.workspaceContext(caller, body.periodId);
+
+		const prompt = [
+			`Question: ${body.question}`,
+			workspace ? `What this person may review:
+${workspace}` : "",
+			mine ? `Their own Reports:\n${mine}` : "",
+			"Answer only from the material above, in two or three sentences.",
+		]
+			.filter(Boolean)
+			.join("\n\n");
+
+		const key = config.assistant.deepseekApiKey;
+		const deepseek = createDeepSeek({ apiKey: key });
+		const result = streamText({
+			model: deepseek(MODEL),
+			system: SYSTEM_RULES,
+			prompt,
+			maxOutputTokens: MAX_OUTPUT_TOKENS,
+			temperature: 0.3,
+		});
+		return { ok: true, text: result.textStream };
 	};
 
 	async askQuestion(
