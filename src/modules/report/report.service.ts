@@ -8,9 +8,11 @@ import { findPeriodById } from "@/modules/schedule/schedule.repository";
 import {
 	type ReportDraftDto,
 	type ReportDto,
+	type ReviewReportDto,
 	snapshotOf,
 	toDraftDto,
 	toReportDto,
+	toReviewDto,
 } from "./report.dto";
 import { REPORT_CODES, REPORT_MESSAGES } from "./report.message";
 import type { NewReportRow, ReportKpi, ReportRow } from "./report.model";
@@ -21,6 +23,7 @@ import {
 	insertDraftIfMissing,
 	insertEvent,
 	insertRevision,
+	listForReview,
 	listOwn,
 	lockLiveFor,
 	revisionsFor,
@@ -32,6 +35,7 @@ import type {
 	DraftBody,
 	EditBody,
 	ListQuery,
+	ReviewQuery,
 } from "./report.schema";
 import { ReportAccess } from "./report-access";
 import {
@@ -322,6 +326,27 @@ export class ReportService {
 	};
 
 	/** @info - E8. The caller's own reports only, an Admin included. */
+	/**
+	 * @info - D4. The review list. The role decides the scope here, not in the screen: an Admin
+	 * sees the Workspace, a Head their own Space, Staff get nothing to review.
+	 */
+	listForReview = async (
+		userId: number,
+		workspaceId: number,
+		query: ReviewQuery,
+	): Promise<ReviewReportDto[]> => {
+		const caller = await resolveOrNotFound(userId, workspaceId);
+		if (caller.role === "staff") return [];
+		const rows = await listForReview(getReader(), caller.workspaceId, {
+			spaceId: caller.role === "head" ? (caller.spaceId ?? 0) : null,
+			periodId: query.periodId === undefined ? undefined : Number(query.periodId),
+			status: query.status,
+			limit: query.limit,
+			offset: query.offset,
+		});
+		return rows.map(toReviewDto);
+	};
+
 	list = async (userId: number, query: ListQuery) => {
 		const caller = await resolveOrNotFound(userId, Number(query.workspaceId));
 		const db = getReader();

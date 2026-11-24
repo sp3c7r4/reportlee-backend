@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { Tx } from "@/db/postgres.db";
 import { isActiveMember } from "@/modules/membership/active";
 import { memberships } from "@/modules/membership/membership.model";
+import { reportingPeriods } from "@/modules/schedule/schedule.model";
 import { spaces } from "@/modules/space/space.model";
 import { users } from "@/modules/user/user.model";
 import {
@@ -203,4 +204,54 @@ export const activeMemberIds = async (
 			),
 		);
 	return new Set(rows.map((r) => r.id));
+};
+
+/**
+ * @info - D3. The review list. `spaceId` null means every Space (an Admin); a Head passes their
+ * own, so the filter is SQL and a wider list is never built and then hidden in the UI.
+ */
+export const listForReview = async (
+	tx: Tx,
+	workspaceId: number,
+	options: {
+		spaceId: number | null;
+		periodId?: number;
+		status?: "pending" | "approved" | "rejected";
+		limit: number;
+		offset: number;
+	},
+) => {
+	const filters = [
+		eq(memberships.workspaceId, workspaceId),
+		isNull(reports.deletedAt),
+		ne(reports.submissionStatus, "draft"),
+	];
+	if (options.spaceId !== null) {
+		filters.push(eq(memberships.spaceId, options.spaceId));
+	}
+	if (options.periodId !== undefined) {
+		filters.push(eq(reports.periodId, options.periodId));
+	}
+	if (options.status !== undefined) {
+		filters.push(eq(reports.reviewStatus, options.status));
+	}
+	return tx
+		.select({
+			report: reports,
+			authorMembershipId: memberships.id,
+			firstName: users.firstName,
+			lastName: users.lastName,
+			spaceName: spaces.name,
+			spaceId: memberships.spaceId,
+			periodLabel: reportingPeriods.label,
+		})
+		.from(reports)
+		.innerJoin(memberships, eq(memberships.id, reports.authorMembershipId))
+		.innerJoin(users, eq(users.id, memberships.userId))
+		.leftJoin(spaces, eq(spaces.id, memberships.spaceId))
+		.innerJoin(reportingPeriods, eq(reportingPeriods.id, reports.periodId))
+		.where(and(...filters))
+		.orderBy(desc(reports.submittedAt), desc(reports.id))
+		.limit(options.limit)
+		.offset(options.offset);
 };

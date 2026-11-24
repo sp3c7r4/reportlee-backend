@@ -8,7 +8,7 @@ import {
 import { meRouter } from "@/modules/me";
 import { memberRouter } from "@/modules/membership";
 import { notificationRouter } from "@/modules/notifications";
-import { reportRouter } from "@/modules/report";
+import { reportRouter, workspaceReportRouter } from "@/modules/report";
 import { periodRouter, scheduleRouter } from "@/modules/schedule";
 import { spaceRouter } from "@/modules/space";
 import { uploadRouter } from "@/modules/upload";
@@ -30,6 +30,7 @@ router.route("/upload", uploadRouter);
 router.route("/me", meRouter);
 router.route("/workspaces", workspaceRouter);
 router.route("/workspaces/:wsId/spaces", spaceRouter);
+router.route("/workspaces/:wsId/reports", workspaceReportRouter);
 router.route("/workspaces/:wsId/members", memberRouter);
 router.route("/workspaces/:wsId/invitations", workspaceInvitationRouter);
 router.route("/invitations", invitationRouter);

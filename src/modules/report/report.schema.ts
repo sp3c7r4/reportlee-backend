@@ -92,3 +92,12 @@ export const listQuerySchema = z.object({
 	offset: z.coerce.number().int().min(0).default(0),
 });
 export type ListQuery = z.infer<typeof listQuerySchema>;
+
+/** @info - D5. The review list's paging and filters. `status` is the review status here. */
+export const reviewQuerySchema = z.object({
+	periodId: idString.optional(),
+	status: z.enum(["pending", "approved", "rejected"]).optional(),
+	limit: z.coerce.number().int().min(1).max(100).default(50),
+	offset: z.coerce.number().int().min(0).default(0),
+});
+export type ReviewQuery = z.infer<typeof reviewQuerySchema>;

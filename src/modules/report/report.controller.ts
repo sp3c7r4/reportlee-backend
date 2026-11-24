@@ -3,7 +3,7 @@ import { StatusCodes } from "http-status-codes";
 import { sendSuccessResponse } from "@/helpers/response";
 import { validatedBody } from "@/helpers/validated";
 import { callerId } from "@/middlewares/auth/workspace-guards";
-import type { ListQuery } from "./report.schema";
+import type { ListQuery, ReviewQuery } from "./report.schema";
 import { ReportService } from "./report.service";
 
 /* @info - `{ log: false }` everywhere: report bodies are personal data (AC23). D21: one `now` per request. */
@@ -24,6 +24,16 @@ export class ReportController {
 
 	list = async (c: Context) => {
 		const data = await this.service.list(callerId(c), validQuery<ListQuery>(c));
+		return sendSuccessResponse(c, data, StatusCodes.OK, quiet);
+	};
+
+	listForReview = async (c: Context) => {
+		const data = await this.service.listForReview(
+			callerId(c),
+			Number((c.req as unknown as { valid: (t: "param") => { wsId: string } })
+				.valid("param").wsId),
+			validQuery<ReviewQuery>(c),
+		);
 		return sendSuccessResponse(c, data, StatusCodes.OK, quiet);
 	};
 

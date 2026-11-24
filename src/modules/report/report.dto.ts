@@ -109,3 +109,37 @@ export const snapshotOf = (r: ReportRow): ReportContentSnapshot => ({
 	taggedMembershipIds: r.taggedMembershipIds,
 	location: r.location ?? null,
 });
+
+export interface ReviewReportDto {
+	id: string;
+	authorMembershipId: string;
+	authorName: string;
+	space: string | null;
+	spaceId: string | null;
+	periodId: string;
+	periodLabel: string;
+	submissionStatus: "submitted" | "late";
+	reviewStatus: "pending" | "approved" | "rejected";
+	submittedAt: string;
+}
+
+/** @info - One row of the review list (D5). The author joins are already on the row. */
+export const toReviewDto = (row: {
+	report: ReportRow;
+	firstName: string;
+	lastName: string;
+	spaceName: string | null;
+	spaceId: number | null;
+	periodLabel: string;
+}): ReviewReportDto => ({
+	id: String(row.report.id),
+	authorMembershipId: String(row.report.authorMembershipId),
+	authorName: `${row.firstName} ${row.lastName}`.trim(),
+	space: row.spaceName,
+	spaceId: row.spaceId === null ? null : String(row.spaceId),
+	periodId: String(row.report.periodId),
+	periodLabel: row.periodLabel,
+	submissionStatus: row.report.submissionStatus === "late" ? "late" : "submitted",
+	reviewStatus: row.report.reviewStatus,
+	submittedAt: (row.report.submittedAt as Date).toISOString(),
+});

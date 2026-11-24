@@ -1,5 +1,9 @@
 import { Hono } from "hono";
-import { requireCaller } from "@/middlewares/auth/workspace-guards";
+import {
+	requireCaller,
+	requireMembership,
+} from "@/middlewares/auth/workspace-guards";
+import { wsIdParamSchema } from "@/modules/workspace/workspace.schema";
 import { JwtService, ZodEngine } from "@/services";
 import { ReportController } from "./report.controller";
 import {
@@ -8,6 +12,7 @@ import {
 	editBodySchema,
 	listQuerySchema,
 	reportIdParamSchema,
+	reviewQuerySchema,
 } from "./report.schema";
 
 /**
@@ -49,3 +54,18 @@ reportRouter.patch(
 );
 reportRouter.delete("/:id", ...byId, controller.remove);
 reportRouter.post("/:id/submit", ...byId, controller.submit);
+
+/**
+ * @info - Mounted at /workspaces/:wsId/reports (D3). The guards run in the same order as the Space
+ * routes: token, caller, params, membership (404 for a stranger), then the role scope in the service.
+ */
+export const workspaceReportRouter = new Hono({ strict: true });
+const workspaceScope = [
+	jwtService.validateToken,
+	requireCaller,
+	zodEngine.validate.params(wsIdParamSchema),
+	requireMembership,
+	zodEngine.validate.query(reviewQuerySchema),
+] as const;
+
+workspaceReportRouter.get("/", ...workspaceScope, controller.listForReview);
