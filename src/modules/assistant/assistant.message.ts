@@ -4,6 +4,7 @@ export const ASSISTANT_MESSAGES = {
 		"The Assistant is unavailable right now. You can still write your Report.",
 	NOT_CONFIGURED:
 		"The Assistant is not configured on this installation. You can still write your Report.",
+	PLAN: "The Assistant is part of the Team plan. Your Workspace is on a lower plan or has AI turned off.",
 	BUSY: "You have used the Assistant a lot in the last hour. Try again later.",
 	GENERIC: "Something went wrong. Try again.",
 } as const;

@@ -8,6 +8,9 @@
 import "./helpers/auth";
 import type { Hono } from "hono";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+import { getDb } from "@/db/postgres.db";
+import { workspaces } from "@/modules/workspace/workspace.model";
 import { buildApp, call } from "./helpers/app";
 import { sessionFor } from "./helpers/auth";
 import { resetTestDb, setupTestDb } from "./helpers/db";
@@ -39,6 +42,10 @@ describe("assistant", () => {
 	beforeEach(async () => {
 		await resetTestDb();
 		team = await createTeam();
+		await getDb()
+			.update(workspaces)
+			.set({ plan: "team", aiFeatures: true })
+			.where(eq(workspaces.id, team.workspace.id));
 		const period = await createPeriod(
 			team.workspace.id,
 			"2026-10-26T00:00:00.000Z",
@@ -53,6 +60,19 @@ describe("assistant", () => {
 		const res = await post(0, "/assistant/draft", {}, "no-such-token");
 
 		expect(res.status).toBe(401);
+	});
+
+	it("refuses a Workspace below the Team plan", async () => {
+		const starter = await createTeam();
+
+		const res = await post(starter.staffUser.id, "/assistant/draft", {
+			workspaceId: String(starter.workspace.id),
+			periodId: String(periodId),
+			section: "accomplishments",
+			notes: "anything",
+		});
+
+		expect(res.status).toBe(403);
 	});
 
 	it("answers 503 when no key is configured", async () => {

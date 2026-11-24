@@ -1,6 +1,8 @@
 import { createDeepSeek } from "@ai-sdk/deepseek";
 import { generateText, streamText } from "ai";
 import { config } from "@/config";
+import { eq } from "drizzle-orm";
+import { workspaces } from "@/modules/workspace/workspace.model";
 import { getReader } from "@/db/postgres.db";
 import { CacheService } from "@/services/cache.service";
 import { type Caller } from "@/modules/membership/membership.service";
@@ -82,6 +84,20 @@ export class AssistantService {
 		});
 	};
 
+	/**
+	 * @info - The plan and AI switch are a server rule, not a disabled input. A Workspace below
+	 * Team, or one with AI off, spends nothing: the check happens before the provider is built.
+	 */
+	private entitled = async (workspaceId: number): Promise<boolean> => {
+		const [row] = await getReader()
+			.select({ plan: workspaces.plan, ai: workspaces.aiFeatures })
+			.from(workspaces)
+			.where(eq(workspaces.id, workspaceId))
+			.limit(1);
+		if (!row) return false;
+		return row.ai && (row.plan === "team" || row.plan === "enterprise");
+	};
+
 	private caller = async (userId: number, workspaceId: number) =>
 		resolveOrNotFound(userId, workspaceId);
 
@@ -93,6 +109,9 @@ export class AssistantService {
 		 * whether this installation has a provider configured. */
 		const workspaceId = Number(body.workspaceId);
 		const caller: Caller = await this.caller(userId, workspaceId);
+		if (!(await this.entitled(caller.workspaceId))) {
+			return failure(403, ASSISTANT_MESSAGES.PLAN);
+		}
 		if (!config.assistant.deepseekApiKey) {
 			return failure(503, ASSISTANT_MESSAGES.NOT_CONFIGURED);
 		}
@@ -193,6 +212,9 @@ export class AssistantService {
 	): Promise<{ ok: true; text: AsyncIterable<string> } | AssistantFailure> => {
 		const workspaceId = Number(body.workspaceId);
 		const caller: Caller = await this.caller(userId, workspaceId);
+		if (!(await this.entitled(caller.workspaceId))) {
+			return failure(403, ASSISTANT_MESSAGES.PLAN);
+		}
 		if (!config.assistant.deepseekApiKey) {
 			return failure(503, ASSISTANT_MESSAGES.NOT_CONFIGURED);
 		}
@@ -251,6 +273,9 @@ ${workspace}` : "",
 	): Promise<AssistantAnswer | AssistantFailure> {
 		const workspaceId = Number(body.workspaceId);
 		const caller: Caller = await this.caller(userId, workspaceId);
+		if (!(await this.entitled(caller.workspaceId))) {
+			return failure(403, ASSISTANT_MESSAGES.PLAN);
+		}
 		if (!config.assistant.deepseekApiKey) {
 			return failure(503, ASSISTANT_MESSAGES.NOT_CONFIGURED);
 		}
