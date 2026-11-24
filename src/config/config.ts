@@ -27,6 +27,10 @@ export const config = {
 		pass: env.SMTP_PASS ?? "",
 	},
 
+	assistant: {
+		deepseekApiKey: env.DEEPSEEK_API_KEY,
+	},
+
 	mail: {
 		domain: env.MAIL_DOMAIN,
 		fromName: env.MAIL_FROM_NAME,

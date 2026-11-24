@@ -81,6 +81,10 @@ export const EnvSchema = z
 		AWS_REGION: z.string().default("eu-west-1"),
 		AWS_ACCESS_KEY_ID: z.string(),
 		AWS_SECRET_ACCESS_KEY: z.string(),
+		/* @info - The Assistant. Empty is a state, not a boot failure: an installation
+		 * without a key answers 503 and the screen says so. */
+		DEEPSEEK_API_KEY: z.string().default(""),
+
 		AWS_S3_BUCKET: z.string(),
 		AWS_S3_ENDPOINT: z.string().optional(),
 		CDN_URL: z.string().default(""),
