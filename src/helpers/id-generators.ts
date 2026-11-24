@@ -40,7 +40,8 @@ export const generateMediaKey = (
 ) => {
 	const timestamp = Date.now();
 	const uniqueId = nanoid();
-	return `${prefix}/${userId || "general"}/${uniqueId}-${timestamp}.${ext}`;
+	/* @info - The bucket is shared, so every object lands under the app's own root. */
+	return `reportlee/${prefix}/${userId || "general"}/${uniqueId}-${timestamp}.${ext}`;
 };
 
 export const grabUserIdFromAuthId = (authId: string) => {
