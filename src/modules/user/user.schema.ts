@@ -50,6 +50,16 @@ export const updateUserSchema = z.object({
 					push: z.boolean().optional(),
 				})
 				.optional(),
+			/* @info - What the notification screen switches. Invitations and security notices have no
+			 * switch because they cannot be off, so they are not accepted here. */
+			categories: z
+				.object({
+					decisions: z.boolean().optional(),
+					comments: z.boolean().optional(),
+					tasks: z.boolean().optional(),
+					summaries: z.boolean().optional(),
+				})
+				.optional(),
 		})
 		.optional(),
 });

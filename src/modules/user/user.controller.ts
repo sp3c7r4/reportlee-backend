@@ -1,5 +1,6 @@
 import type { Context } from "hono";
 import { formDataToObject, sendSuccessResponse } from "@/helpers";
+import { validatedBody } from "@/helpers/validated";
 import { SessionRegistryService } from "./session-registry.service";
 import { USER_MESSAGES } from "./user.message";
 import { UserService } from "./user.service";
@@ -57,7 +58,8 @@ export class UserController {
 
 	updateProfile = async (c: Context) => {
 		const authData = c.get("authData");
-		const data = await c.req.json();
+		/* @info - The validated body, so a key the schema does not know never reaches the row. */
+		const data = validatedBody(c);
 		const result = await this.userService.update(authData, data);
 		return sendSuccessResponse(c, {
 			message: "User profile updated successfully!",

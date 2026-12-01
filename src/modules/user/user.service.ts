@@ -141,7 +141,14 @@ export class UserService {
 		if (data.title !== undefined) updates.title = data.title;
 		if (data.preferences !== undefined) {
 			const existing = (user as any).preferences ?? {};
-			updates.preferences = { ...existing, ...data.preferences };
+			/* @info - Two levels: sending one switch must not wipe the others in its group. */
+			const merged = { ...existing, ...data.preferences };
+			for (const group of ["notifications", "categories"] as const) {
+				if (data.preferences[group]) {
+					merged[group] = { ...existing[group], ...data.preferences[group] };
+				}
+			}
+			updates.preferences = merged;
 		}
 
 		const updated = await this.userRepo.update(userId, updates as any);
