@@ -44,11 +44,34 @@ describe("queue dashboard guard", () => {
 		expect(ok.status).toBe(200);
 	});
 
-	it("stays open in development without a password", async () => {
-		const app = appWith(
-			queueDashboardGuard({ nodeEnv: "development", user: "admin" }),
-		);
-		expect((await app.request("/queue/x")).status).toBe(200);
+	/* @info - F-19: with no password the dev dashboard answers only a loopback connection, and fails closed when the address is unknown. */
+	const from = (remoteAddress: string | undefined) => ({
+		incoming: { socket: { remoteAddress } },
+	});
+	const devApp = () =>
+		appWith(queueDashboardGuard({ nodeEnv: "development", user: "admin" }));
+
+	it("stays open in development without a password, for this machine only", async () => {
+		for (const addr of ["127.0.0.1", "::1", "::ffff:127.0.0.1"]) {
+			expect((await devApp().request("/queue/x", {}, from(addr))).status).toBe(
+				200,
+			);
+		}
+	});
+
+	it("refuses another machine in development without a password", async () => {
+		for (const addr of ["192.168.1.20", "10.0.0.5", "203.0.113.9"]) {
+			expect((await devApp().request("/queue/x", {}, from(addr))).status).toBe(
+				401,
+			);
+		}
+	});
+
+	it("fails closed when the connection address is unknown", async () => {
+		expect((await devApp().request("/queue/x")).status).toBe(401);
+		expect(
+			(await devApp().request("/queue/x", {}, from(undefined))).status,
+		).toBe(401);
 	});
 
 	it("rejects a short dashboard password in the env schema", () => {

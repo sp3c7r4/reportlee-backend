@@ -30,6 +30,7 @@ import {
 	JwtService,
 } from "@/services";
 import type { ILoginDataWithMetadata, ISignupDataWithMetadata } from "@/shared";
+import { LoginThrottle } from "./login-throttle";
 
 export class AuthService {
 	private static instance: AuthService;
@@ -38,6 +39,7 @@ export class AuthService {
 	private readonly jwtService: JwtService;
 	private readonly encryptionService: EncryptionService;
 	private readonly cacheService: CacheService;
+	private readonly loginThrottle: LoginThrottle;
 	private readonly userRepo: UserRepository;
 	private readonly userRoleRepo: UserRoleRepository;
 
@@ -50,6 +52,7 @@ export class AuthService {
 
 	constructor() {
 		this.cacheService = CacheService.getInstance();
+		this.loginThrottle = new LoginThrottle(this.cacheService);
 		this.emailQueueService = EmailQueueService.getInstance();
 		this.jwtService = JwtService.getInstance();
 		this.encryptionService = EncryptionService.getInstance();
@@ -172,11 +175,18 @@ export class AuthService {
 			throwNotFoundError("Invalid email or password");
 		}
 
+		/* @info - security-hygiene D1: the limit is checked before the password is, and only a wrong
+		 * password counts. A right one clears the count. */
+		await this.loginThrottle.assertAllowed(email, data.ipAddress);
 		const isPasswordValid = await this.encryptionService.compare(
 			password,
 			userAny.passwordHash,
 		);
-		if (!isPasswordValid) throwUnauthorizedError("Invalid email or password");
+		if (!isPasswordValid) {
+			await this.loginThrottle.recordFailure(email, data.ipAddress);
+			throwUnauthorizedError("Invalid email or password");
+		}
+		await this.loginThrottle.reset(email, data.ipAddress);
 
 		const authId = generateAuthId(user!.id.toString());
 

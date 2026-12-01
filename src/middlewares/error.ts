@@ -1,8 +1,8 @@
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ReasonPhrases, StatusCodes } from "http-status-codes";
-import { DrizzleQueryError } from "drizzle-orm/errors";
 import { CodedConflictError } from "@/errors/CodedConflict";
 import { CodedForbiddenError } from "@/errors/CodedForbidden";
 import { CodedRateLimitError } from "@/errors/CodedRateLimit";
@@ -98,6 +98,10 @@ export const errorHandler = (err: any, c: Context) => {
 	if (err && err.name === "MulterError") {
 		errorObject.status = StatusCodes.UNPROCESSABLE_ENTITY;
 		errorObject.message = `${err?.message} ${err.field}`;
+	}
+
+	if (err instanceof CodedRateLimitError && err.retryAfter) {
+		c.header("Retry-After", String(err.retryAfter));
 	}
 
 	return sendErrorResponse(
