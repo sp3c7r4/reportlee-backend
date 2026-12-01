@@ -23,6 +23,8 @@ const fakeCache = {
 		get: async () => null,
 		set: async () => "OK",
 		del: async () => 0,
+		/* @info - Session sweeps scan for keys; the fake has none. */
+		scan: async () => ["0", [] as string[]],
 	},
 	getConnectionOptions: () => ({ host: "127.0.0.1", port: 6379 }),
 };
@@ -35,6 +37,10 @@ export interface SessionOptions {
 	emailVerified?: boolean;
 	/** @info - Leave the id out to prove a cache entry without one gets 401 (D24). */
 	omitId?: boolean;
+	/** @info - The flow the session belongs to. Default is a normal sign-in. */
+	action?: string;
+	/** @info - A code that was issued and not yet spent: set on the session issued before verification. */
+	otpId?: string;
 }
 
 /** @info - Writes the cache entry validateToken reads and returns the Authorization header. */
@@ -48,7 +54,8 @@ export const sessionFor = async (
 		...(options.omitId ? {} : { id: userId }),
 		authId,
 		emailVerified: options.emailVerified ?? true,
-		action: "authenticate",
+		action: options.action ?? "authenticate",
+		...(options.otpId ? { otpId: options.otpId } : {}),
 		isAuthenticated: true,
 	});
 	const token = JwtService.getInstance().generateToken(authId);

@@ -669,7 +669,21 @@ export class AuthService {
 		}
 	};
 
+	/**
+	 * @info - reset-password-guard. Only the session the forgot-password flow issues AFTER the
+	 * emailed code was verified may set a new password: its action is FORGOT_PASSWORD, it carries
+	 * the user id, and it no longer carries the code (`otpId`). A normal signed-in session has a
+	 * different action, and the session issued before verification has no id, so both are refused
+	 * here instead of reaching the database. The session is spent on use.
+	 */
 	resetPassword = async (authData: IAuthData, newPassword: string) => {
+		if (
+			authData.action !== JwtAction.FORGOT_PASSWORD ||
+			!authData.id ||
+			authData.otpId
+		) {
+			throwForbiddenError(AUTH_MESSAGES.RESET_NOT_VERIFIED);
+		}
 		const user = await this.userRepo.findById(Number(authData.id));
 		if (!user) throwNotFoundError("User not found.");
 
@@ -679,6 +693,8 @@ export class AuthService {
 			passwordChangedAt: new Date(),
 		} as any);
 
+		/* @info - The reset session first, so this token cannot be replayed. */
+		if (authData.authId) await this.cacheService.delete(authData.authId);
 		this.invalidateAllTokens(user!.id.toString());
 	};
 
