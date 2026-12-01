@@ -36,6 +36,8 @@ export interface RevisionContentDto {
 
 /** @info - Mirrors `Report`. `comments` is always [] until the review slice. */
 export interface ReportDto extends ReportDraftDto {
+	/** @info - The period's name ("Week of 30 November"), so a list can say which period without a second call. */
+	periodLabel: string;
 	submittedAt: string;
 	firstSeenAt: string | null;
 	windowStartedAt: string | null;
@@ -82,8 +84,10 @@ export const toReportDto = (
 		createdAt: Date;
 		actorMembershipId: number;
 	}[],
+	periodLabel: string,
 ): ReportDto => ({
 	...toDraftDto(r),
+	periodLabel,
 	submittedAt: (r.submittedAt as Date).toISOString(),
 	firstSeenAt: r.firstSeenAt?.toISOString() ?? null,
 	windowStartedAt: r.windowStartedAt?.toISOString() ?? null,

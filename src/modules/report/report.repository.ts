@@ -134,6 +134,19 @@ export const eventsFor = async (tx: Tx, reportIds: number[]) =>
 				.where(inArray(reportEvents.reportId, reportIds))
 				.orderBy(asc(reportEvents.createdAt), asc(reportEvents.id));
 
+/** @info - The period names for a page of reports, in one query (no N+1). */
+export const periodLabelsFor = async (tx: Tx, periodIds: number[]) =>
+	periodIds.length === 0
+		? new Map<number, string>()
+		: new Map(
+				(
+					await tx
+						.select({ id: reportingPeriods.id, label: reportingPeriods.label })
+						.from(reportingPeriods)
+						.where(inArray(reportingPeriods.id, periodIds))
+				).map((p) => [p.id, p.label]),
+			);
+
 /** @info - E8: only the caller's own reports. A list is a second path to a draft, so it filters by author too. */
 export const listOwn = async (
 	tx: Tx,

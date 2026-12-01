@@ -31,6 +31,7 @@ import {
 	listForReview,
 	listOwn,
 	lockLiveFor,
+	periodLabelsFor,
 	revisionsFor,
 	spaceHead,
 	updateReport,
@@ -167,15 +168,17 @@ export class ReportService {
 		rows: ReportRow[],
 	): Promise<ReportDto[]> => {
 		const ids = rows.map((r) => r.id);
-		const [revisions, events] = await Promise.all([
+		const [revisions, events, labels] = await Promise.all([
 			revisionsFor(tx, ids),
 			eventsFor(tx, ids),
+			periodLabelsFor(tx, [...new Set(rows.map((r) => r.periodId))]),
 		]);
 		return rows.map((r) =>
 			toReportDto(
 				r,
 				revisions.filter((v) => v.reportId === r.id),
 				events.filter((e) => e.reportId === r.id),
+				labels.get(r.periodId) ?? "",
 			),
 		);
 	};

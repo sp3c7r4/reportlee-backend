@@ -565,6 +565,60 @@ describe("reports", () => {
 		});
 	});
 
+	describe("the period's name travels with the report", () => {
+		it("names the period on a single read, on the submit answer, and on every row of a list", async () => {
+			const id = await submitted();
+			const one = await req(team.staffUser.id, "GET", `/reports/${id}`);
+			expect(one.data.periodLabel).toBe("Week of 26 October");
+
+			const list = await req(
+				team.staffUser.id,
+				"GET",
+				`/reports?workspaceId=${ws}`,
+			);
+			expect(list.status).toBe(200);
+			expect(
+				list.data.map((r: { periodLabel: string }) => r.periodLabel),
+			).toEqual(["Week of 26 October"]);
+		});
+
+		it("gives each report its own period's name when a list spans periods", async () => {
+			await submitted();
+			const next = await createPeriod(
+				ws,
+				"2026-11-02T00:00:00.000Z",
+				"2026-11-08T23:59:59.000Z",
+				"2026-11-09T17:00:00.000Z",
+				"Week of 2 November",
+			);
+			setNow("2026-11-04T10:00:00.000Z");
+			const draft = await req(team.staffUser.id, "PATCH", "/reports/draft", {
+				periodId: String(next.id),
+				accomplishments: LONG,
+			});
+			expect(draft.status).toBe(200);
+			expect((await submit(team.staffUser.id, draft.data.id)).status).toBe(200);
+
+			const list = await req(
+				team.staffUser.id,
+				"GET",
+				`/reports?workspaceId=${ws}`,
+			);
+			const labels = list.data.map(
+				(r: { periodLabel: string }) => r.periodLabel,
+			);
+			expect([...labels].sort()).toEqual([
+				"Week of 2 November",
+				"Week of 26 October",
+			]);
+		});
+
+		it("does not put the label on a draft, which has no period page to name", async () => {
+			const draft = await save(team.staffUser.id, { accomplishments: LONG });
+			expect(draft.data.periodLabel).toBeUndefined();
+		});
+	});
+
 	describe("reads and isolation (AC12, AC13, AC20)", () => {
 		it("hides another member's draft by id, in lists and from E5", async () => {
 			const draft = await save(team.staffUser.id, { accomplishments: LONG });
