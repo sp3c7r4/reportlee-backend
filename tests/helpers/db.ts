@@ -46,6 +46,7 @@ export const applyMigration = async (file: string) => {
 };
 
 const SLICE_TABLES = [
+	"report_comments",
 	"report_events",
 	"report_revisions",
 	"reports",
@@ -71,6 +72,7 @@ export const setupTestDb = async () => {
 	if (!row?.present) await applyMigration("0000_clear_rage.sql");
 	await applyMigration("0001_workspaces_people.sql");
 	await applyMigration("0002_reports.sql");
+	await applyMigration("0003_report_comments.sql");
 };
 
 /** @info - Empties every table a slice test touches. Safe: the database is a `_test` one. */
@@ -88,7 +90,7 @@ export const dropReportObjects = async () => {
 	assertLocalTestDb();
 	await getDb().execute(
 		sql.raw(
-			`DROP TABLE IF EXISTS "report_events", "report_revisions", "reports", "reporting_periods", "workspace_schedules" CASCADE; ALTER TABLE IF EXISTS "workspaces" DROP CONSTRAINT IF EXISTS "workspaces_edit_window_chk"; ALTER TABLE IF EXISTS "workspaces" DROP COLUMN IF EXISTS "edit_window_minutes"; DROP TYPE IF EXISTS "schedule_cadence", "report_submission_status", "report_review_status", "report_event_kind" CASCADE`,
+			`DROP TABLE IF EXISTS "report_comments", "report_events", "report_revisions", "reports", "reporting_periods", "workspace_schedules" CASCADE; ALTER TABLE IF EXISTS "workspaces" DROP CONSTRAINT IF EXISTS "workspaces_edit_window_chk"; ALTER TABLE IF EXISTS "workspaces" DROP COLUMN IF EXISTS "edit_window_minutes"; DROP TYPE IF EXISTS "schedule_cadence", "report_submission_status", "report_review_status", "report_event_kind" CASCADE`,
 		),
 	);
 };

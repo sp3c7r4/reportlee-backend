@@ -1,6 +1,7 @@
 /** @info - Barrel re-export for drizzle-kit — only *.model.ts tables and pg-enums belong here */
 export * from "@/bases/models/base.user.model";
 export * from "@/modules/audit/audit-log.model";
+export * from "@/modules/comment/comment.model";
 export * from "@/modules/invitation/invitation.model";
 export * from "@/modules/membership/membership.model";
 export * from "@/modules/notifications/notification.model";

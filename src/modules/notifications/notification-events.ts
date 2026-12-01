@@ -22,11 +22,12 @@ export type NotificationKind =
 	| "invitation.sent"
 	| "member.joined"
 	| "role.changed"
-	| "report.decided";
+	| "report.decided"
+	| "comment.posted";
 
 type Payload = {
 	kind: NotificationKind;
-	category: "decisions" | "invitations" | "tasks";
+	category: "decisions" | "invitations" | "tasks" | "comments";
 	title: string;
 	message: string;
 	href: string;
