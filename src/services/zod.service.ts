@@ -56,6 +56,14 @@ export class ZodEngine {
 				const errorMessages: Record<any, any> = {};
 				issues.forEach((issue: ZodIssue) => {
 					const { path, message } = issue;
+					/* @info - A strict body reports every unknown key in one issue with an empty path. Each
+					 * key is reported under its own name, so a form can show it beside the field. */
+					if (issue.code === "unrecognized_keys") {
+						for (const key of issue.keys) {
+							errorMessages[[...path, key].join(".")] = message;
+						}
+						return;
+					}
 					errorMessages[path.join(".")] = message;
 				});
 				if (!quiet) console.log(issues, redactLog(result));
