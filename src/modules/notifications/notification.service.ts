@@ -99,8 +99,9 @@ export class NotificationService {
 				.where(eq(notifications.userId, userId)) as any,
 		]);
 
+		/* @info - `items`, not `data`: the envelope already has a `data`, and a nested one reads as a bug. */
 		return {
-			data: (rows as any[]).map((n) => ({
+			items: (rows as any[]).map((n) => ({
 				id: n.id,
 				type: n.type,
 				title: n.title,

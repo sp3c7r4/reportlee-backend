@@ -1,5 +1,7 @@
 import { Hono } from "hono";
 import { healthCheck } from "@/helpers";
+import { assistantRouter } from "@/modules/assistant";
+import { auditRouter } from "@/modules/audit";
 import { authRouter } from "@/modules/auth";
 import {
 	invitationRouter,
@@ -8,7 +10,6 @@ import {
 import { meRouter } from "@/modules/me";
 import { memberRouter } from "@/modules/membership";
 import { notificationRouter } from "@/modules/notifications";
-import { assistantRouter } from "@/modules/assistant";
 import { reportRouter, workspaceReportRouter } from "@/modules/report";
 import { periodRouter, scheduleRouter } from "@/modules/schedule";
 import { spaceRouter } from "@/modules/space";
@@ -36,6 +37,7 @@ router.route("/workspaces/:wsId/members", memberRouter);
 router.route("/workspaces/:wsId/invitations", workspaceInvitationRouter);
 router.route("/invitations", invitationRouter);
 router.route("/workspaces/:wsId/schedule", scheduleRouter);
+router.route("/workspaces/:wsId/audit", auditRouter);
 router.route("/reporting-periods", periodRouter);
 router.route("/reports", reportRouter);
 router.route("/assistant", assistantRouter);

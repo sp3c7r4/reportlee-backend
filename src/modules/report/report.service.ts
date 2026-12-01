@@ -2,6 +2,7 @@ import { getDb, getReader, type Tx } from "@/db/postgres.db";
 import { CodedConflictError, FieldError } from "@/errors";
 import { AuditLogService } from "@/modules/audit/audit-log.service";
 import type { Caller } from "@/modules/membership/membership.service";
+import { notifyReviewers } from "@/modules/notifications/notification-events";
 import { isClosed } from "@/modules/schedule/period-calendar";
 import type { ReportingPeriodRow } from "@/modules/schedule/schedule.model";
 import { findPeriodById } from "@/modules/schedule/schedule.repository";
@@ -239,8 +240,14 @@ export class ReportService {
 		userId: number,
 		reportId: number,
 		now: Date,
-	): Promise<ReportDto> =>
-		getDb().transaction(async (tx) => {
+	): Promise<ReportDto> => {
+		const told: Array<{
+			workspaceId: number;
+			spaceId: number | null;
+			authorMembershipId: number;
+			reportId: number;
+		}> = [];
+		const dto = await getDb().transaction(async (tx) => {
 			const { report, caller, workspace } = await this.access.assertSubmit(
 				tx,
 				userId,
@@ -266,8 +273,32 @@ export class ReportService {
 				target: `report:${row.id}`,
 				summary: `Report ${row.id} ${row.submissionStatus}`,
 			});
+			told.push({
+				workspaceId: caller.workspaceId,
+				spaceId: row.spaceId,
+				authorMembershipId: caller.membershipId,
+				reportId: row.id,
+			});
 			return this.one(tx, row);
 		});
+		/* @info - After commit (audit-and-notifications D2, D3): never undoes the submit. */
+		for (const info of told) {
+			await notifyReviewers({
+				workspaceId: info.workspaceId,
+				spaceId: info.spaceId,
+				authorMembershipId: info.authorMembershipId,
+				payload: {
+					kind: "report.submitted",
+					category: "decisions",
+					title: "A report is waiting for you",
+					message: "A report was submitted and is ready to review.",
+					href: `/dashboard/reports/${info.reportId}`,
+					workspaceId: info.workspaceId,
+				},
+			});
+		}
+		return dto;
+	};
 
 	/** @info - E10 (R3). Each edit stores the previous content, returns to pending and clears the window (A1). */
 	edit = async (userId: number, reportId: number, body: EditBody, now: Date) =>
@@ -339,7 +370,8 @@ export class ReportService {
 		if (caller.role === "staff") return [];
 		const rows = await listForReview(getReader(), caller.workspaceId, {
 			spaceId: caller.role === "head" ? (caller.spaceId ?? 0) : null,
-			periodId: query.periodId === undefined ? undefined : Number(query.periodId),
+			periodId:
+				query.periodId === undefined ? undefined : Number(query.periodId),
 			status: query.status,
 			limit: query.limit,
 			offset: query.offset,

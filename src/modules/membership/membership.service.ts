@@ -6,6 +6,7 @@ import {
 	throwUnauthorizedError,
 } from "@/helpers/errors";
 import { AuditLogService } from "@/modules/audit/audit-log.service";
+import { notifyMembership } from "@/modules/notifications/notification-events";
 import {
 	clearHeadIf,
 	findSpace,
@@ -134,8 +135,9 @@ export class MembershipService {
 		caller: Caller,
 		membershipId: number,
 		body: { role?: MembershipRole; spaceId?: string | null; active?: boolean },
-	): Promise<RosterMemberDto> =>
-		getDb().transaction(async (tx) => {
+	): Promise<RosterMemberDto> => {
+		let roleChanged = false;
+		const dto = await getDb().transaction(async (tx) => {
 			const workspace = await lockWorkspace(tx, caller.workspaceId);
 			if (!workspace) return throwNotFoundError(WORKSPACE_MESSAGES.NOT_FOUND);
 			const found = await findMemberInWorkspace(
@@ -232,6 +234,7 @@ export class MembershipService {
 			}
 
 			if (values.role !== undefined || values.spaceId !== undefined) {
+				roleChanged = true;
 				await this.audit.record(tx, {
 					workspaceId: caller.workspaceId,
 					actorMembershipId: caller.membershipId,
@@ -255,6 +258,19 @@ export class MembershipService {
 			if (!row) return throwNotFoundError(MEMBERSHIP_MESSAGES.NOT_FOUND);
 			return toRosterDto(row, true);
 		});
+		/* @info - After commit: the person whose role or Space changed is told (never the Admin who did it). */
+		if (roleChanged && membershipId !== caller.membershipId) {
+			await notifyMembership(membershipId, {
+				kind: "role.changed",
+				category: "invitations",
+				title: "Your access changed",
+				message: "An Admin changed your role or your Space.",
+				href: "/dashboard",
+				workspaceId: caller.workspaceId,
+			});
+		}
+		return dto;
+	};
 
 	/** @info - False for a deleted or suspended person: their session must be refused with a 401. */
 	isLive = async (userId: number): Promise<boolean> =>

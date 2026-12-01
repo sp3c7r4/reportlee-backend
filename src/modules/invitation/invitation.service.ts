@@ -19,6 +19,10 @@ import {
 	type Caller,
 	MembershipService,
 } from "@/modules/membership/membership.service";
+import {
+	notifyEmail,
+	notifyMembership,
+} from "@/modules/notifications/notification-events";
 import { findSpace, setHeadSlot } from "@/modules/space/space.repository";
 import { UserService } from "@/modules/user/user.service";
 import { SeatService } from "@/modules/workspace/seat.service";
@@ -196,6 +200,18 @@ export class InvitationService {
 			);
 			return { out, workspaceName: workspace.name, dtoRows };
 		});
+
+		/* @info - After commit. Only a person who already has an account is told in the app. */
+		for (const { row } of issued.out) {
+			await notifyEmail(row.email, {
+				kind: "invitation.sent",
+				category: "invitations",
+				title: "You have been invited",
+				message: `You were invited to join ${issued.workspaceName}.`,
+				href: "/dashboard",
+				workspaceId: caller.workspaceId,
+			});
+		}
 
 		const result = issued.out.map(({ row, token }) => {
 			const joined = issued.dtoRows.find((d) => d.invitation.id === row.id);
@@ -406,7 +422,8 @@ export class InvitationService {
 		this.assertEmailMatches(invitation.email, email);
 
 		/* @info - (e) one transaction under the Workspace lock. */
-		return getDb().transaction(async (tx) => {
+		let joinedMembership: number | null = null;
+		const accepted = await getDb().transaction(async (tx) => {
 			const workspace = await lockWorkspace(tx, invitation.workspaceId);
 			if (!workspace) return throwNotFoundError(INVITATION_MESSAGES.INVALID);
 
@@ -449,8 +466,21 @@ export class InvitationService {
 				target: `membership:${membership.id}`,
 				summary: `Membership ${membership.id} joined as ${invitation.role}`,
 			});
+			joinedMembership = membership.id;
 			return this.accepted(tx, workspace.id, membership, space?.name ?? null);
 		});
+		/* @info - After commit: whoever sent the invitation is told it was taken up. */
+		if (joinedMembership !== null && invitation.invitedByMembershipId) {
+			await notifyMembership(invitation.invitedByMembershipId, {
+				kind: "member.joined",
+				category: "invitations",
+				title: "An invitation was accepted",
+				message: "Someone you invited has joined the Workspace.",
+				href: "/dashboard/members",
+				workspaceId: invitation.workspaceId,
+			});
+		}
+		return accepted;
 	};
 
 	private accepted = async (
