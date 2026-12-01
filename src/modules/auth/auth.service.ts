@@ -112,23 +112,45 @@ export class AuthService {
 		return { token };
 	};
 
+	/** @info - A signed token that names no session: it verifies, then every call it makes is a 401. */
+	private decoyToken = () => this.jwtService.generateToken(generateAuthId("0"));
+
+	/** @info - What a sign-in for an account that does not exist (or cannot sign in this way) answers. */
+	private unknownAccountLogin = async (
+		email: string,
+		loginType: string,
+		ipAddress: string | undefined,
+	) => {
+		if (loginType === AuthLoginTypes.OTP) {
+			return { message: "Login code sent", token: this.decoyToken() };
+		}
+		/* @info - Counted like any failure, so an unknown email is throttled the same as a known one. */
+		await this.loginThrottle.assertAllowed(email, ipAddress);
+		await this.loginThrottle.recordFailure(email, ipAddress);
+		return throwUnauthorizedError("Invalid email or password");
+	};
+
 	login = async (data: ILoginDataWithMetadata) => {
 		const { password, loginType } = data;
 		/* @info - Normalize: stored emails are lowercase (migration 0020) */
 		const email = data.email.toLowerCase();
 
 		const user = await this.userRepo.findOne(eq(users.email, email));
-		if (!user) throwNotFoundError("Invalid email or password");
-
 		const userAny = user as any;
-		if (userAny.deletedAt) throwNotFoundError("Invalid email or password");
+		/* @info - auth-enumeration: an unknown, deleted or password-less account answers exactly like a
+		 * wrong password (or like a code that was sent), so the response never says whether an email has
+		 * an account. */
+		if (!user || userAny.deletedAt) {
+			return this.unknownAccountLogin(email, loginType, data.ipAddress);
+		}
 		if (userAny.suspendedAt)
 			throwUnauthorizedError("This account is suspended. Contact support.");
 
 		/* @info - Passwordless OTP login: email a code, verify via /verify-email (AUTHENTICATE) */
 		if (loginType === AuthLoginTypes.OTP) {
-			if (!userAny.passwordHash)
-				throwNotFoundError("Invalid email or password");
+			if (!userAny.passwordHash) {
+				return this.unknownAccountLogin(email, loginType, data.ipAddress);
+			}
 
 			const authId = generateAuthId(user!.id.toString());
 			const otpId = generateOTPId();
@@ -172,7 +194,7 @@ export class AuthService {
 		}
 
 		if (!userAny.passwordHash) {
-			throwNotFoundError("Invalid email or password");
+			return this.unknownAccountLogin(email, loginType, data.ipAddress);
 		}
 
 		/* @info - security-hygiene D1: the limit is checked before the password is, and only a wrong
@@ -540,7 +562,9 @@ export class AuthService {
 		/* @info - Normalize: stored emails are lowercase (migration 0020) */
 		email = email.toLowerCase();
 		const user = await this.userRepo.findOne(eq(users.email, email));
-		if (!user) throwNotFoundError("No account found with this email.");
+		/* @info - auth-enumeration: the same 200 for every email. An unknown one gets a token that points
+		 * at no session, so the next step fails like a wrong code. */
+		if (!user) return { accessToken: this.decoyToken() };
 
 		const authId = generateAuthId(user!.id.toString());
 		const otpId = generateOTPId(user!.id.toString());

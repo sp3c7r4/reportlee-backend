@@ -16,6 +16,12 @@ const fakeCache = {
 	delete: async (key: string) => {
 		store.delete(key);
 	},
+	/* @info - The login throttle counts failures with INCRBY; the fake keeps the number. */
+	incrBy: async (key: string, amount: number) => {
+		const next = Number(store.get(key) ?? 0) + amount;
+		store.set(key, next);
+		return next;
+	},
 	deleteMany: async (keys: string[]) => {
 		for (const key of keys) store.delete(key);
 	},
