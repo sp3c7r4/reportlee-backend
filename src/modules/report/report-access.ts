@@ -129,13 +129,16 @@ export class ReportAccess {
 		if (access.relation === "reviewer") forbid("NOT_AUTHOR");
 	};
 
-	/** @info - E9. A draft is served only by E5 (D24), so it is 404 here for everyone. */
+	/**
+	 * @info - E9. A draft is served only by E5 (D24), so it is 404 here for everyone. An Admin may
+	 * read every submitted report in their Workspace, the same scope as their review list
+	 * (review-access-parity, decided by the owner). Reading is not reviewing: `relation` still
+	 * decides who may act, so an Admin is not made a reviewer by this.
+	 */
 	assertRead = async (tx: Tx, userId: number, reportId: number) => {
 		const access = await this.load(tx, userId, reportId, false);
-		if (
-			access.report.submissionStatus === "draft" ||
-			access.relation === "none"
-		) {
+		if (access.report.submissionStatus === "draft") return notFound();
+		if (access.relation === "none" && access.caller.role !== "admin") {
 			return notFound();
 		}
 		return access;

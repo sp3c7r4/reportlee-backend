@@ -96,24 +96,18 @@ describe("workspace reports", () => {
 		vi.useRealTimers();
 	});
 
-	/* @info - review-access-parity D1: the Admin list is what the Admin can open, so a Space that has a Head keeps its Staff reports with that Head. */
-	it("gives an Admin the reports no Head reviews: a headless Space, or a Head author", async () => {
+	it("gives an Admin every submitted report in the Workspace", async () => {
 		await submitted(team.staffUser.id);
 		await submitted(otherSpace.staffUserId);
-		await submitted(team.headUser.id);
 
 		const res = await req(team.admin.id, "GET", reviewPath());
 
 		expect(res.status).toBe(200);
+		expect(res.data).toHaveLength(2);
 		expect(res.data.map((row: { space: string }) => row.space).sort()).toEqual([
 			"Field Operations",
 			"Platform",
 		]);
-		expect(
-			res.data.map(
-				(row: { authorMembershipId: string }) => row.authorMembershipId,
-			),
-		).not.toContain(String(team.staffM.id));
 		expect(res.data[0]).toMatchObject({
 			periodLabel: "Week of 26 October",
 			submissionStatus: "submitted",
@@ -135,7 +129,7 @@ describe("workspace reports", () => {
 		});
 	});
 
-	/* @info - review-access-parity AC1, AC2: whatever the list shows the caller, the caller can open. */
+	/* @info - review-access-parity AC1: whatever the list shows the caller, the caller can open. */
 	it("lets every caller open each report their own review list shows", async () => {
 		await submitted(team.staffUser.id);
 		await submitted(otherSpace.staffUserId);
@@ -187,7 +181,7 @@ describe("workspace reports", () => {
 	});
 
 	it("filters by review status", async () => {
-		const id = await submitted(otherSpace.staffUserId);
+		const id = await submitted(team.staffUser.id);
 
 		const approved = await req(
 			team.admin.id,

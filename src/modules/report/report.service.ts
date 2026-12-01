@@ -328,8 +328,7 @@ export class ReportService {
 	/** @info - E8. The caller's own reports only, an Admin included. */
 	/**
 	 * @info - D4. The review list. The role decides the scope here, not in the screen: an Admin
-	 * sees what `ReportAccess.relation` lets them open (a headless Space, or a Head author), a
-	 * Head their own Space, Staff get nothing to review.
+	 * sees the Workspace, a Head their own Space, Staff get nothing to review.
 	 */
 	listForReview = async (
 		userId: number,
@@ -340,9 +339,7 @@ export class ReportService {
 		if (caller.role === "staff") return [];
 		const rows = await listForReview(getReader(), caller.workspaceId, {
 			spaceId: caller.role === "head" ? (caller.spaceId ?? 0) : null,
-			adminScope: caller.role === "admin",
-			periodId:
-				query.periodId === undefined ? undefined : Number(query.periodId),
+			periodId: query.periodId === undefined ? undefined : Number(query.periodId),
 			status: query.status,
 			limit: query.limit,
 			offset: query.offset,

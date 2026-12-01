@@ -1,5 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { Tx } from "@/db/postgres.db";
 import { isActiveMember } from "@/modules/membership/active";
 import { memberships } from "@/modules/membership/membership.model";
@@ -216,15 +215,12 @@ export const listForReview = async (
 	workspaceId: number,
 	options: {
 		spaceId: number | null;
-		/** @info - An Admin reviews what `ReportAccess.relation` gives them, so the list matches the read. */
-		adminScope?: boolean;
 		periodId?: number;
 		status?: "pending" | "approved" | "rejected";
 		limit: number;
 		offset: number;
 	},
 ) => {
-	const reportSpace = alias(spaces, "report_space");
 	const filters = [
 		eq(memberships.workspaceId, workspaceId),
 		isNull(reports.deletedAt),
@@ -232,12 +228,6 @@ export const listForReview = async (
 	];
 	if (options.spaceId !== null) {
 		filters.push(eq(memberships.spaceId, options.spaceId));
-	}
-	if (options.adminScope) {
-		filters.push(
-			or(isNull(reportSpace.headMembershipId), eq(memberships.role, "head")) ??
-				sql`true`,
-		);
 	}
 	if (options.periodId !== undefined) {
 		filters.push(eq(reports.periodId, options.periodId));
@@ -259,7 +249,6 @@ export const listForReview = async (
 		.innerJoin(memberships, eq(memberships.id, reports.authorMembershipId))
 		.innerJoin(users, eq(users.id, memberships.userId))
 		.leftJoin(spaces, eq(spaces.id, memberships.spaceId))
-		.leftJoin(reportSpace, eq(reportSpace.id, reports.spaceId))
 		.innerJoin(reportingPeriods, eq(reportingPeriods.id, reports.periodId))
 		.where(and(...filters))
 		.orderBy(desc(reports.submittedAt), desc(reports.id))

@@ -603,7 +603,8 @@ describe("reports", () => {
 				404,
 			);
 		});
-		it("lets an Admin read a Head's report, and a Staff report only when the Space has no Head", async () => {
+		/* @info - review-access-parity: an Admin reads every submitted report in the Workspace, whether or not the Space has a Head. */
+		it("lets an Admin read a Head's report and a Staff report, with or without a Head in the Space", async () => {
 			const headReport = await submitted(team.headUser.id);
 			expect(
 				(await req(team.admin.id, "GET", `/reports/${headReport}`)).status,
@@ -611,13 +612,25 @@ describe("reports", () => {
 			const staffReport = await submitted();
 			expect(
 				(await req(team.admin.id, "GET", `/reports/${staffReport}`)).status,
-			).toBe(404);
+			).toBe(200);
 			await q(
 				`update spaces set head_membership_id = null where id = ${team.space.id}`,
 			);
 			expect(
 				(await req(team.admin.id, "GET", `/reports/${staffReport}`)).status,
 			).toBe(200);
+		});
+		it("does not make an Admin the author or the reviewer: edit and delete stay refused", async () => {
+			const staffReport = await submitted();
+			for (const method of ["PATCH", "DELETE"]) {
+				const res = await req(
+					team.admin.id,
+					method,
+					`/reports/${staffReport}`,
+					method === "PATCH" ? { plans: "<p>x</p>" } : undefined,
+				);
+				expect([403, 404]).toContain(res.status);
+			}
 		});
 		it("gives a tagged colleague who is not a reviewer 404", async () => {
 			await save(team.staffUser.id, {
