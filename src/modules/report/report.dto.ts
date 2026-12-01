@@ -139,7 +139,8 @@ export const toReviewDto = (row: {
 	spaceId: row.spaceId === null ? null : String(row.spaceId),
 	periodId: String(row.report.periodId),
 	periodLabel: row.periodLabel,
-	submissionStatus: row.report.submissionStatus === "late" ? "late" : "submitted",
+	submissionStatus:
+		row.report.submissionStatus === "late" ? "late" : "submitted",
 	reviewStatus: row.report.reviewStatus,
 	submittedAt: (row.report.submittedAt as Date).toISOString(),
 });

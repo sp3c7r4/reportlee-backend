@@ -144,6 +144,27 @@ export class ReportAccess {
 		return access;
 	};
 
+	/**
+	 * @info - A decision (review-decisions). Locks the row, then: a draft is 404 for everyone; a
+	 * person who cannot even read it gets the same 404; an Admin who may read but is not this
+	 * report's reviewer gets 403 (reading is not reviewing); the author gets 403; a read-only
+	 * Workspace and a report that already has a decision are refused.
+	 */
+	assertDecide = async (tx: Tx, userId: number, reportId: number) => {
+		const access = await this.load(tx, userId, reportId, true);
+		if (access.report.submissionStatus === "draft") return notFound();
+		if (access.relation === "none") {
+			if (access.caller.role === "admin") forbid("NOT_REVIEWER");
+			return notFound();
+		}
+		if (access.relation === "author") forbid("CANNOT_REVIEW_OWN");
+		const workspace = await findWorkspace(tx, access.caller.workspaceId);
+		if (!workspace) return notFound();
+		if (workspace.readOnly) forbid("WORKSPACE_READ_ONLY");
+		if (access.report.reviewStatus !== "pending") conflict("ALREADY_DECIDED");
+		return access;
+	};
+
 	/** @info - E7 steps 1 to 5 (carry-over 2). The service then checks the period and the text. */
 	assertSubmit = async (tx: Tx, userId: number, reportId: number) => {
 		const access = await this.load(tx, userId, reportId, true);

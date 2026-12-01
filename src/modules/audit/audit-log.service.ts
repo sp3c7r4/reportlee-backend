@@ -16,6 +16,7 @@ export type AuditAction =
 	| "report.submitted"
 	| "report.edited"
 	| "report.deleted"
+	| "report.decided"
 	| "schedule.change";
 
 export class AuditLogService {

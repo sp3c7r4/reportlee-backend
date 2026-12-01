@@ -12,6 +12,7 @@ import {
 	editBodySchema,
 	listQuerySchema,
 	reportIdParamSchema,
+	reviewBodySchema,
 	reviewQuerySchema,
 } from "./report.schema";
 
@@ -54,6 +55,13 @@ reportRouter.patch(
 );
 reportRouter.delete("/:id", ...byId, controller.remove);
 reportRouter.post("/:id/submit", ...byId, controller.submit);
+/* @info - review-decisions: jwt, caller, Zod params and body, then ReportAccess.assertDecide in the service. */
+reportRouter.post(
+	"/:id/review",
+	...byId,
+	zodEngine.validate.body(reviewBodySchema, { log: false }),
+	controller.review,
+);
 
 /**
  * @info - Mounted at /workspaces/:wsId/reports (D3). The guards run in the same order as the Space

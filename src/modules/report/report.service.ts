@@ -1,8 +1,12 @@
 import { getDb, getReader, type Tx } from "@/db/postgres.db";
 import { CodedConflictError, FieldError } from "@/errors";
 import { AuditLogService } from "@/modules/audit/audit-log.service";
+import { reportComments } from "@/modules/comment/comment.model";
 import type { Caller } from "@/modules/membership/membership.service";
-import { notifyReviewers } from "@/modules/notifications/notification-events";
+import {
+	notifyMembership,
+	notifyReviewers,
+} from "@/modules/notifications/notification-events";
 import { isClosed } from "@/modules/schedule/period-calendar";
 import type { ReportingPeriodRow } from "@/modules/schedule/schedule.model";
 import { findPeriodById } from "@/modules/schedule/schedule.repository";
@@ -36,6 +40,7 @@ import type {
 	DraftBody,
 	EditBody,
 	ListQuery,
+	ReviewBody,
 	ReviewQuery,
 } from "./report.schema";
 import { ReportAccess } from "./report-access";
@@ -295,6 +300,75 @@ export class ReportService {
 					href: `/dashboard/reports/${info.reportId}`,
 					workspaceId: info.workspaceId,
 				},
+			});
+		}
+		return dto;
+	};
+
+	/**
+	 * @info - A reviewer approves, or asks for changes with a reason. One transaction: the status,
+	 * the event, the optional reason as a comment, and the audit row. The author is told after commit.
+	 */
+	decide = async (
+		userId: number,
+		reportId: number,
+		body: ReviewBody,
+		now: Date,
+	): Promise<ReportDto> => {
+		const rejected = body.decision === "changes_requested";
+		const told: Array<{ workspaceId: number; authorMembershipId: number }> = [];
+		const dto = await getDb().transaction(async (tx) => {
+			const { report, caller } = await this.access.assertDecide(
+				tx,
+				userId,
+				reportId,
+			);
+			const row = await updateReport(tx, report.id, {
+				reviewStatus: rejected ? "rejected" : "approved",
+				firstSeenAt: report.firstSeenAt ?? now,
+				updatedAt: now,
+			});
+			if (!report.firstSeenAt) {
+				await insertEvent(tx, row.id, "seen", caller.membershipId, now);
+			}
+			await insertEvent(
+				tx,
+				row.id,
+				rejected ? "rejected" : "approved",
+				caller.membershipId,
+				now,
+			);
+			if (body.comment) {
+				await tx.insert(reportComments).values({
+					reportId: row.id,
+					authorMembershipId: caller.membershipId,
+					body: body.comment,
+					createdAt: now,
+				});
+			}
+			await this.audit.record(tx, {
+				workspaceId: caller.workspaceId,
+				actorMembershipId: caller.membershipId,
+				action: "report.decided",
+				target: `report:${row.id}`,
+				summary: `Report ${row.id} ${rejected ? "changes requested" : "approved"}`,
+			});
+			told.push({
+				workspaceId: caller.workspaceId,
+				authorMembershipId: row.authorMembershipId,
+			});
+			return this.one(tx, row);
+		});
+		for (const info of told) {
+			await notifyMembership(info.authorMembershipId, {
+				kind: "report.decided",
+				category: "decisions",
+				title: rejected ? "Changes were requested" : "Your report was approved",
+				message: rejected
+					? "A reviewer asked for changes to your report."
+					: "A reviewer approved your report.",
+				href: `/dashboard/reports/${reportId}`,
+				workspaceId: info.workspaceId,
 			});
 		}
 		return dto;

@@ -83,6 +83,33 @@ export const editBodySchema = z
 export type EditBody = ContentBody;
 
 export const reportIdParamSchema = z.object({ id: idString });
+
+/**
+ * @info - A decision is approve, or request changes with a reason. The reason is plain text and
+ * is required for a change request, so the author is never left guessing.
+ */
+export const reviewBodySchema = z
+	.object({
+		decision: z.enum(
+			["approved", "changes_requested"],
+			"Choose approve or request changes.",
+		),
+		comment: z
+			.string()
+			.trim()
+			.max(2000, "Use 2000 characters or fewer.")
+			.optional(),
+	})
+	.superRefine((value, ctx) => {
+		if (value.decision === "changes_requested" && !value.comment) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["comment"],
+				message: REPORT_MESSAGES.COMMENT_REQUIRED,
+			});
+		}
+	});
+export type ReviewBody = z.infer<typeof reviewBodySchema>;
 export const draftQuerySchema = z.object({ periodId: idString });
 export const listQuerySchema = z.object({
 	workspaceId: idString,

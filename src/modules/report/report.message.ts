@@ -21,6 +21,10 @@ export const REPORT_MESSAGES = {
 	TAGS_INVALID:
 		"Tag up to 5 active colleagues from this Workspace, not yourself.",
 	NOTHING_TO_UPDATE: "Send at least one field to change.",
+	NOT_REVIEWER: "Only the reviewer of this report can decide on it.",
+	CANNOT_REVIEW_OWN: "You cannot review your own report.",
+	ALREADY_DECIDED: "This report already has a decision.",
+	COMMENT_REQUIRED: "Say what needs to change.",
 } as const;
 
 export const REPORT_CODES = {
@@ -35,4 +39,7 @@ export const REPORT_CODES = {
 	REPORT_APPROVED: "REPORT_APPROVED",
 	EDIT_WINDOW_CLOSED: "EDIT_WINDOW_CLOSED",
 	REPORT_SEEN: "REPORT_SEEN",
+	NOT_REVIEWER: "NOT_REVIEWER",
+	CANNOT_REVIEW_OWN: "CANNOT_REVIEW_OWN",
+	ALREADY_DECIDED: "ALREADY_DECIDED",
 } as const;
