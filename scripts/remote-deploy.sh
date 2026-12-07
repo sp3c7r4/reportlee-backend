@@ -33,6 +33,13 @@ echo "==> npm ci (production dependencies)"
 (cd "$NEXT" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
 chown -R "$RUN_AS:$RUN_AS" "$NEXT"
 
+# @info - RDS signs its server certificate with an Amazon CA that Node does not ship. pg treats
+# sslmode=require as verify-full, so without this bundle the app and the migration both fail
+# with SELF_SIGNED_CERT_IN_CHAIN. ecosystem.config.cjs points PM2 at the same file.
+RDS_CA="$ROOT/rds-global-bundle.pem"
+[ -s "$RDS_CA" ] || curl -fsSL https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem -o "$RDS_CA"
+export NODE_EXTRA_CA_CERTS="$RDS_CA"
+
 if [ -f "$ROOT/STAGING" ]; then
   echo "==> Staging services (Postgres, Redis, Mailpit)"
   # @info - Staging only: the marker is created by the staging instance's user-data. The
