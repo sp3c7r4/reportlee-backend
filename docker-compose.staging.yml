@@ -1,0 +1,68 @@
+# ------------------------------------------------------------------
+# Staging services: Postgres, Redis and a mail sink, on the staging instance only.
+# remote-deploy.sh copies this file with postgres.conf and redis.conf to /opt/reportlee/staging
+# and runs `docker compose up -d --wait` there. Every port is published on 127.0.0.1, so only
+# the app on the same machine can reach them. Production never runs this (it uses RDS and
+# ElastiCache); the instance opts in through the /opt/reportlee/STAGING marker file.
+#
+# POSTGRES_PASSWORD and REDIS_PASSWORD come from .compose.env, which remote-deploy.sh cuts
+# out of the staging env file, so the app and these containers always agree.
+# ------------------------------------------------------------------
+name: reportlee-staging
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
+    environment:
+      POSTGRES_USER: reportlee
+      POSTGRES_DB: reportlee
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is missing from the staging env file}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # @info - Postgres 18 images keep data in a versioned folder under /var/lib/postgresql.
+      - postgres-data:/var/lib/postgresql
+      - ./postgres.conf:/etc/postgresql/postgresql.conf:ro
+    shm_size: 256mb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reportlee -d reportlee"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7.1
+    restart: unless-stopped
+    command:
+      - redis-server
+      - /usr/local/etc/redis/redis.conf
+      - --requirepass
+      - ${REDIS_PASSWORD:?REDIS_PASSWORD is missing from the staging env file}
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis-data:/data
+      - ./redis.conf:/usr/local/etc/redis/redis.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # @info - Staging must not send real email. The app uses MAIL_PROVIDER=smtp against this
+  # sink; read the captured messages (OTP codes, invites) at http://127.0.0.1:8025 through an
+  # SSM port-forward to the instance.
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+
+volumes:
+  postgres-data:
+  redis-data:
