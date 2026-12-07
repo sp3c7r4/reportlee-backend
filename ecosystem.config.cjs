@@ -12,6 +12,7 @@ module.exports = {
 			kill_timeout: 10000,
 			env: {
 				NODE_ENV: "production",
+				NODE_EXTRA_CA_CERTS: "/opt/reportlee/rds-global-bundle.pem",
 			},
 		},
 		{
@@ -25,6 +26,7 @@ module.exports = {
 			kill_timeout: 30000,
 			env: {
 				NODE_ENV: "production",
+				NODE_EXTRA_CA_CERTS: "/opt/reportlee/rds-global-bundle.pem",
 			},
 		},
 	],
