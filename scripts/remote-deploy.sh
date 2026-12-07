@@ -24,12 +24,13 @@ rm -rf "$NEXT"; mkdir -p "$NEXT"
 echo "==> Download ${ARTIFACT_KEY}"
 aws s3 cp "s3://${S3_BUCKET}/${ARTIFACT_KEY}" /tmp/release.tar.gz --only-show-errors
 tar -xzf /tmp/release.tar.gz -C "$NEXT"
+# @info - --ignore-scripts: package.json "prepare" runs husky, a devDependency that is absent here, and fails the install. @node-rs/argon2 ships prebuilt binaries, so it needs no install script.
 # @info - The app loads .env.production from its cwd (src/config/env.ts, dotenvx).
 aws s3 cp "s3://${S3_BUCKET}/${ENV_KEY}" "$NEXT/.env.production" --only-show-errors
 chmod 600 "$NEXT/.env.production"
 
 echo "==> npm ci (production dependencies)"
-(cd "$NEXT" && npm ci --omit=dev --no-audit --no-fund)
+(cd "$NEXT" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
 chown -R "$RUN_AS:$RUN_AS" "$NEXT"
 
 if [ -f "$ROOT/STAGING" ]; then
