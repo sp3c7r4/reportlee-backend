@@ -33,7 +33,7 @@ services:
       retries: 20
 
   redis:
-    image: redis:7.1
+    image: redis:7.2
     restart: unless-stopped
     command:
       - redis-server
