@@ -53,6 +53,11 @@ export const EnvSchema = z
 		/* @info - Absolute URL of the mark every email header shows. Empty means the
 		 * header renders without an image rather than with a broken one. */
 		MAIL_LOGO_URL: z.string().default(""),
+		/* @info - SES credentials, separate from the S3 ones because the sending identity can
+		 * live in another AWS account. Each falls back to its AWS_* twin when unset. */
+		SES_REGION: z.string().optional(),
+		SES_ACCESS_KEY_ID: z.string().optional(),
+		SES_SECRET_ACCESS_KEY: z.string().optional(),
 		RESEND_API_KEY: z.string().optional(),
 		RESEND_DOMAIN: z.string().optional(),
 		/* @info - Required only when MAIL_PROVIDER=smtp (checked below). Empty strings
@@ -89,6 +94,10 @@ export const EnvSchema = z
 		AWS_SECRET_ACCESS_KEY: z.string(),
 		AWS_S3_BUCKET: z.string(),
 		AWS_S3_ENDPOINT: z.string().optional(),
+		/* @info - Folder inside the bucket every object lives under, e.g. "staging/", so
+		 * staging can share the production media bucket. Keys stored in the database stay
+		 * unprefixed; only S3 sees the prefix. Pair it with CDN_URL=https://cdn.../staging/. */
+		AWS_S3_KEY_PREFIX: z.string().default(""),
 		CDN_URL: z.string().default(""),
 	})
 	.superRefine((value, ctx) => {
