@@ -22,7 +22,8 @@ vi.mock("@/config", () => ({
 		mail: {
 			provider: "smtp",
 			domain: "example.com",
-			fromName: "Reportlee",
+			name: "Reportlee",
+			ses: { region: "us-east-1", accessKeyId: "id", secretAccessKey: "secret" },
 			logoUrl: "",
 		},
 		smtp: {

@@ -30,20 +30,20 @@ describe("mail provider", () => {
 	}, 20000);
 
 	it("hands the SES transport a real client in the app's region, where the identity is verified", async () => {
-		expect(sesClientOptions().region).toBe(config.aws.region);
+		expect(sesClientOptions().region).toBe(config.mail.ses.region);
 
 		/* The client inside the transport, not just the options that fed it: this is what
 		 * proves the region reaches SES. */
 		const client = (buildTransport("ses") as any).options.SES.sesClient;
 		expect(client).toBeInstanceOf(SESv2Client);
-		await expect(client.config.region()).resolves.toBe(config.aws.region);
+		await expect(client.config.region()).resolves.toBe(config.mail.ses.region);
 	}, 20000);
 
 	it("sends from the domain each provider holds, under the same display name", () => {
 		expect(mailFromDomain("ses")).toBe(config.mail.domain);
 		expect(mailFromDomain("resend")).toBe(config.aws.resend.domain);
 		expect(mailSender("ses")).toEqual({
-			name: config.mail.fromName,
+			name: config.mail.name,
 			address: `no-reply@${config.mail.domain}`,
 		});
 	});
