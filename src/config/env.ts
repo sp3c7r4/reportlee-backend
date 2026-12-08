@@ -101,6 +101,19 @@ export const EnvSchema = z
 		CDN_URL: z.string().default(""),
 	})
 	.superRefine((value, ctx) => {
+		/* @info - Email links are built from these two. A deployed environment that fell back to the
+		 * localhost default would mail every user a dead link, so it refuses to boot instead. */
+		if (value.NODE_ENV === "production" || value.NODE_ENV === "staging") {
+			for (const name of ["FRONTEND_URL", "ROOT_DOMAIN"] as const) {
+				if (/localhost|127\.0\.0\.1/.test(value[name])) {
+					ctx.addIssue({
+						code: "custom",
+						path: [name],
+						message: `must be the real site address in ${value.NODE_ENV}, not localhost`,
+					});
+				}
+			}
+		}
 		if (value.MAIL_PROVIDER !== "smtp") return;
 		for (const name of [
 			"SMTP_HOST",
