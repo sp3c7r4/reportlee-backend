@@ -53,6 +53,11 @@ export const EnvSchema = z
 		/* @info - Absolute URL of the mark every email header shows. Empty means the
 		 * header renders without an image rather than with a broken one. */
 		MAIL_LOGO_URL: z.string().default(""),
+		/* @info - SES credentials, separate from the S3 ones because the sending identity can
+		 * live in another AWS account. Each falls back to its AWS_* twin when unset. */
+		SES_REGION: z.string().optional(),
+		SES_ACCESS_KEY_ID: z.string().optional(),
+		SES_SECRET_ACCESS_KEY: z.string().optional(),
 		RESEND_API_KEY: z.string().optional(),
 		RESEND_DOMAIN: z.string().optional(),
 		/* @info - Required only when MAIL_PROVIDER=smtp (checked below). Empty strings
@@ -66,6 +71,12 @@ export const EnvSchema = z
 		SMTP_SECURE: z.preprocess(
 			(v) => (v === "" ? undefined : v),
 			z.stringbool().optional(),
+		),
+		/* @info - V8: email the author when a report is approved or rejected. "false" turns it off
+		 * (stringbool, not coerce, which reads "false" as true). Empty counts as unset. */
+		DECISION_EMAILS_ENABLED: z.preprocess(
+			(v) => (v === "" ? undefined : v),
+			z.stringbool().default(true),
 		),
 		SMTP_USER: z.string().optional(),
 		SMTP_PASS: z.string().optional(),
@@ -87,9 +98,26 @@ export const EnvSchema = z
 
 		AWS_S3_BUCKET: z.string(),
 		AWS_S3_ENDPOINT: z.string().optional(),
+		/* @info - Folder inside the bucket every object lives under, e.g. "staging/", so
+		 * staging can share the production media bucket. Keys stored in the database stay
+		 * unprefixed; only S3 sees the prefix. Pair it with CDN_URL=https://cdn.../staging/. */
+		AWS_S3_KEY_PREFIX: z.string().default(""),
 		CDN_URL: z.string().default(""),
 	})
 	.superRefine((value, ctx) => {
+		/* @info - Email links are built from these two. A deployed environment that fell back to the
+		 * localhost default would mail every user a dead link, so it refuses to boot instead. */
+		if (value.NODE_ENV === "production" || value.NODE_ENV === "staging") {
+			for (const name of ["FRONTEND_URL", "ROOT_DOMAIN"] as const) {
+				if (/localhost|127\.0\.0\.1/.test(value[name])) {
+					ctx.addIssue({
+						code: "custom",
+						path: [name],
+						message: `must be the real site address in ${value.NODE_ENV}, not localhost`,
+					});
+				}
+			}
+		}
 		if (value.MAIL_PROVIDER !== "smtp") return;
 		for (const name of [
 			"SMTP_HOST",

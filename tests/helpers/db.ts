@@ -73,6 +73,8 @@ export const setupTestDb = async () => {
 	await applyMigration("0001_workspaces_people.sql");
 	await applyMigration("0002_reports.sql");
 	await applyMigration("0003_report_comments.sql");
+	await applyMigration("0003_review.sql");
+	await applyMigration("0004_report_comments_deleted_at.sql");
 };
 
 /** @info - Empties every table a slice test touches. Safe: the database is a `_test` one. */

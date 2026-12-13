@@ -1,0 +1,109 @@
+# ------------------------------------------------------------------
+# Reportlee Backend: deploy to EC2 via SSM (no SSH, no port 22)
+#
+# Build in CI -> upload tarball + env to S3 -> aws ssm send-command runs the install
+# script on every instance tagged for the target (one at a time; migrations run once, on
+# the first). New Auto Scaling instances install the same release themselves at launch
+# through boot.sh, which reads the LATEST pointer written below.
+#
+# Secrets required:
+#   AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY   (reportlee-backend-ci user, from reportlee-infra)
+#   BACKEND_ENV          full .env.production contents (prod)
+#   BACKEND_ENV_STAGING  full .env.production contents (staging)
+# ------------------------------------------------------------------
+name: Deploy Reportlee Backend
+
+# @info - One deploy at a time: two runs would race on the same instances (two npm ci and
+# directory swaps at once). Later runs wait for the running one to finish.
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "src/**"
+      - "scripts/**"
+      - "package.json"
+      - "package-lock.json"
+      - "build.ts"
+      - "ecosystem.config.cjs"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Deploy target"
+        required: true
+        default: "prod"
+        type: choice
+        options: [prod, staging]
+
+env:
+  S3_BUCKET: reportlee-backups-prod-126450247924
+  # push triggers always deploy prod (no dispatch inputs on push)
+  TARGET: ${{ github.event.inputs.target || 'prod' }}
+  # @info - multi-line secrets via env context, NOT inline in run scripts
+  BACKEND_ENV: ${{ github.event.inputs.target == 'staging' && secrets.BACKEND_ENV_STAGING || secrets.BACKEND_ENV }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve target
+        run: |
+          if [ "$TARGET" = "staging" ]; then
+            echo "INSTANCE_TAG=reportlee-backend-staging" >> "$GITHUB_ENV"
+            echo "S3_PREFIX=deploy/reportlee-backend-staging" >> "$GITHUB_ENV"
+          else
+            echo "INSTANCE_TAG=reportlee-backend" >> "$GITHUB_ENV"
+            echo "S3_PREFIX=deploy/reportlee-backend" >> "$GITHUB_ENV"
+          fi
+          [ -n "$BACKEND_ENV" ] || { echo "::error::The env secret for target '$TARGET' is empty or missing"; exit 1; }
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: ".node-version"
+          cache: "npm"
+          cache-dependency-path: "package-lock.json"
+
+      - name: Configure AWS credentials (reportlee-backend-ci)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build (esbuild -> dist/)
+        run: npm run build
+
+      - name: Package artifact
+        run: |
+          tar -czf release.tar.gz dist package.json package-lock.json ecosystem.config.cjs scripts/remote-deploy.sh docker-compose.staging.yml postgres.conf redis.conf
+          ls -lh release.tar.gz
+          # env shipped with the artifact (written fresh every deploy)
+          printf '%s\n' "$BACKEND_ENV" > env.production
+          chmod 600 env.production
+
+      - name: Upload artifact to S3
+        run: |
+          STAMP=$(date +%Y%m%d%H%M%S)
+          aws s3 cp release.tar.gz "s3://${S3_BUCKET}/${S3_PREFIX}/${STAMP}.tar.gz" --only-show-errors
+          aws s3 cp env.production "s3://${S3_BUCKET}/${S3_PREFIX}/${STAMP}.env" --only-show-errors
+          # @info - boot.sh and the LATEST pointer go last: a new Auto Scaling instance that
+          # reads them must never find a pointer to files that are not uploaded yet.
+          aws s3 cp scripts/boot.sh "s3://${S3_BUCKET}/${S3_PREFIX}/boot.sh" --only-show-errors
+          printf 'ARTIFACT_KEY=%s\nENV_KEY=%s\n' "${S3_PREFIX}/${STAMP}.tar.gz" "${S3_PREFIX}/${STAMP}.env" \
+            | aws s3 cp - "s3://${S3_BUCKET}/${S3_PREFIX}/LATEST" --only-show-errors
+          echo "ARTIFACT_KEY=${S3_PREFIX}/${STAMP}.tar.gz" >> "$GITHUB_ENV"
+          echo "ENV_KEY=${S3_PREFIX}/${STAMP}.env" >> "$GITHUB_ENV"
+
+      - name: Deploy via SSM
+        run: bash scripts/ssm-deploy.sh

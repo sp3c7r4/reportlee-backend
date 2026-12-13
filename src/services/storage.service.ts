@@ -43,6 +43,11 @@ export class StorageService {
 	private static instance: StorageService | null = null;
 	private readonly client: S3Client;
 	private readonly bucket: string;
+	private readonly prefix = config.aws.s3KeyPrefix;
+
+	/* @info - Only the media bucket is prefixed; recordings use their own bucket. */
+	private k = (key: string, bucket: string = this.bucket) =>
+		bucket === this.bucket ? `${this.prefix}${key}` : key;
 
 	static getInstance(): StorageService {
 		if (!StorageService.instance) {
@@ -80,7 +85,7 @@ export class StorageService {
 
 		const command = new PutObjectCommand({
 			Bucket: this.bucket,
-			Key: key,
+			Key: this.k(key),
 			Body: buffer,
 			ContentType: contentType,
 			...(cacheControl ? { CacheControl: cacheControl } : {}),
@@ -101,7 +106,7 @@ export class StorageService {
 	}> => {
 		const command = new PutObjectCommand({
 			Bucket: this.bucket,
-			Key: key,
+			Key: this.k(key),
 			ContentType: contentType,
 			...(cacheControl ? { CacheControl: cacheControl } : {}),
 		});
@@ -117,7 +122,7 @@ export class StorageService {
 	}: PresignedDownloadParams): Promise<string> => {
 		const command = new GetObjectCommand({
 			Bucket: bucket,
-			Key: key,
+			Key: this.k(key, bucket),
 			...(responseContentDisposition
 				? { ResponseContentDisposition: responseContentDisposition }
 				: {}),
@@ -128,7 +133,7 @@ export class StorageService {
 	get = async (key: string): Promise<GetObjectCommandOutput> => {
 		const command = new GetObjectCommand({
 			Bucket: this.bucket,
-			Key: key,
+			Key: this.k(key),
 		});
 		return this.client.send(command);
 	};
@@ -144,7 +149,7 @@ export class StorageService {
 	): Promise<DeleteObjectCommandOutput> => {
 		const command = new DeleteObjectCommand({
 			Bucket: bucket,
-			Key: key,
+			Key: this.k(key, bucket),
 		});
 		return this.client.send(command);
 	};
@@ -152,7 +157,7 @@ export class StorageService {
 	exists = async (key: string): Promise<boolean> => {
 		const command = new HeadObjectCommand({
 			Bucket: this.bucket,
-			Key: key,
+			Key: this.k(key),
 		});
 
 		return !!this.client.send(command);

@@ -33,7 +33,12 @@ export const config = {
 
 	mail: {
 		domain: env.MAIL_DOMAIN,
-		fromName: env.MAIL_FROM_NAME,
+		name: env.MAIL_FROM_NAME,
+		ses: {
+			region: env.SES_REGION || env.AWS_REGION,
+			accessKeyId: env.SES_ACCESS_KEY_ID || env.AWS_ACCESS_KEY_ID,
+			secretAccessKey: env.SES_SECRET_ACCESS_KEY || env.AWS_SECRET_ACCESS_KEY,
+		},
 		logoUrl: env.MAIL_LOGO_URL,
 		provider: env.MAIL_PROVIDER,
 	},
@@ -44,6 +49,8 @@ export const config = {
 		secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
 		s3Bucket: env.AWS_S3_BUCKET,
 		s3Endpoint: env.AWS_S3_ENDPOINT,
+		/* @info - Normalised to "" or "folder/", so callers just concatenate. */
+		s3KeyPrefix: env.AWS_S3_KEY_PREFIX.replace(/^\/+|\/+$/g, "").replace(/(.+)/, "$1/"),
 		resend: {
 			apiKey: env.RESEND_API_KEY ?? "",
 			domain: env.RESEND_DOMAIN ?? env.MAIL_DOMAIN,
@@ -67,6 +74,9 @@ export const config = {
 	},
 
 	frontendUrl: env.FRONTEND_URL,
+
+	/* @info - Read at send time, so a test can switch it. */
+	decisionEmailsEnabled: env.DECISION_EMAILS_ENABLED,
 
 	encryption: {
 		key: env.ENCRYPTION_KEY,

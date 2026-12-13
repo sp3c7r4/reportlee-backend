@@ -17,10 +17,10 @@ export type MailProvider = "ses" | "resend" | "smtp";
  * verified in, and the from-domain must belong to the provider doing the sending (Resend
  * answers 550 for a domain it has not verified, SES for an identity it does not hold). */
 export const sesClientOptions = () => ({
-	region: config.aws.region,
+	region: config.mail.ses.region,
 	credentials: {
-		accessKeyId: config.aws.accessKeyId,
-		secretAccessKey: config.aws.secretAccessKey,
+		accessKeyId: config.mail.ses.accessKeyId,
+		secretAccessKey: config.mail.ses.secretAccessKey,
 	},
 });
 
@@ -32,7 +32,7 @@ export const mailFromDomain = (provider: MailProvider): string => {
 };
 
 export const mailSender = (provider: MailProvider) => ({
-	name: config.mail.fromName,
+	name: config.mail.name,
 	address:
 		provider === "smtp"
 			? config.smtp.user
@@ -140,7 +140,7 @@ export class EmailService {
 			from:
 				options.identifier && this.provider !== "smtp"
 					? {
-							name: config.mail.fromName,
+							name: config.mail.name,
 							address: `${options.identifier}@${this.domain}`,
 						}
 					: this.sender,

@@ -43,7 +43,7 @@ describe("mail provider", () => {
 		expect(mailFromDomain("ses")).toBe(config.mail.domain);
 		expect(mailFromDomain("resend")).toBe(config.aws.resend.domain);
 		expect(mailSender("ses")).toEqual({
-			name: config.mail.fromName,
+			name: config.mail.name,
 			address: `no-reply@${config.mail.domain}`,
 		});
 	});

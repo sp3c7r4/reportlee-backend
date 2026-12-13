@@ -10,9 +10,12 @@ import { config } from "@/config";
 import { connectPostgresDB, connectRedisDB } from "@/db";
 import { healthCheck } from "@/helpers";
 import {
+	baselineHeaders,
 	errorHandler,
+	noStoreWhenAuthenticated,
 	queueDashboardGuard,
 	RequestLogger,
+	requestSizeLimit,
 	routeNotFound,
 } from "@/middlewares";
 import { router } from "@/routes";
@@ -29,6 +32,11 @@ let PORT: number = config.server.port;
 /** @info - WebSocket endpoint. Registered BEFORE CORS/RequestLogger — header
  *          middleware breaks the upgrade. */
 app.get("/ws", waitForSocket);
+
+/** @info - Size limit first (nothing is read or parsed above it), then headers on every answer, errors included. */
+app.use("*", requestSizeLimit);
+app.use("*", baselineHeaders);
+app.use("*", noStoreWhenAuthenticated);
 
 /** @info - CORS. The allowlist comes from ORIGINS, so a browser can only call the
  * API from the app itself; "*" here would let any page use a reader's session. */
