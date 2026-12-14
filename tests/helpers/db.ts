@@ -46,6 +46,7 @@ export const applyMigration = async (file: string) => {
 };
 
 const SLICE_TABLES = [
+	"tasks",
 	"report_comments",
 	"report_events",
 	"report_revisions",
@@ -75,6 +76,7 @@ export const setupTestDb = async () => {
 	await applyMigration("0003_report_comments.sql");
 	await applyMigration("0003_review.sql");
 	await applyMigration("0004_report_comments_deleted_at.sql");
+	await applyMigration("0005_tasks_personal.sql");
 };
 
 /** @info - Empties every table a slice test touches. Safe: the database is a `_test` one. */

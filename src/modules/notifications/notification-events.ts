@@ -23,7 +23,8 @@ export type NotificationKind =
 	| "member.joined"
 	| "role.changed"
 	| "report.decided"
-	| "comment.posted";
+	| "comment.posted"
+	| "task.assigned";
 
 type Payload = {
 	kind: NotificationKind;
