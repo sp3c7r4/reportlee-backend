@@ -1,5 +1,7 @@
+import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { SESv2Client, SendEmailCommand } from "@aws-sdk/client-sesv2";
 import Handlebars from "handlebars";
@@ -158,8 +160,30 @@ export class EmailService {
 		}
 
 		try {
-			await this.transporter.sendMail(params);
-			this.log.info(`Email sent (template ${options.template})`);
+			/* @info - In development there is no mailbox: write the rendered template to a temp
+			 * file and open it in the browser, so the OTP or invite link can be used. Outside
+			 * development the transport MAIL_PROVIDER names sends it. No `open` package: the
+			 * platform's own opener is enough. */
+			if (config.env === "development") {
+				const preview = path.join(
+					tmpdir(),
+					`email-preview-${options.template}-${Date.now()}.html`,
+				);
+				await writeFile(preview, html);
+				const [cmd, args]: [string, string[]] =
+					process.platform === "win32"
+						? ["cmd", ["/c", "start", '""', preview]]
+						: process.platform === "darwin"
+							? ["open", [preview]]
+							: ["xdg-open", [preview]];
+				spawn(cmd, args, { stdio: "ignore", detached: true }).unref();
+				this.log.info(
+					`Email preview written to ${preview} (template ${options.template})`,
+				);
+			} else {
+				await this.transporter.sendMail(params);
+				this.log.info(`Email sent (template ${options.template})`);
+			}
 		} catch (e) {
 			/* @info - Logs the transport error and template name only, never the body, locals
 			 * (OTP) or recipient. The transport message can quote the address, so it is scrubbed.
