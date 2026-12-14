@@ -4,6 +4,7 @@ import { assistantRouter } from "@/modules/assistant";
 import { auditRouter } from "@/modules/audit";
 import { authRouter } from "@/modules/auth";
 import { commentRouter } from "@/modules/comment";
+import { exportRouter } from "@/modules/export";
 import {
 	invitationRouter,
 	workspaceInvitationRouter,
@@ -41,6 +42,7 @@ router.route("/workspaces/:wsId/invitations", workspaceInvitationRouter);
 router.route("/invitations", invitationRouter);
 router.route("/workspaces/:wsId/schedule", scheduleRouter);
 router.route("/workspaces/:wsId/audit", auditRouter);
+router.route("/workspaces/:wsId/exports", exportRouter);
 router.route("/workspaces/:wsId/search", searchRouter);
 router.route("/reporting-periods", periodRouter);
 router.route("/reports/:id/comments", commentRouter);

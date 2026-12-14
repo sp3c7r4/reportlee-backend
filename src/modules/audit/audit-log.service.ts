@@ -20,7 +20,9 @@ export type AuditAction =
 	| "schedule.change"
 	| "task.created"
 	| "task.moved"
-	| "task.deleted";
+	| "task.deleted"
+	| "export.requested"
+	| "export.downloaded";
 
 export class AuditLogService {
 	private static instance: AuditLogService;

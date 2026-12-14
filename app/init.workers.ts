@@ -10,6 +10,7 @@
 import { connectPostgresDB } from "@/db/postgres.db";
 import { CacheService } from "@/services/cache.service";
 import { EmailWorkerService } from "@/services/workers/email.worker.service";
+import { ExportWorkerService } from "@/services/workers/export.worker.service";
 
 // Trigger the Redis + Postgres connections the workers share with the API.
 CacheService.getInstance();
@@ -17,6 +18,7 @@ connectPostgresDB(async () => {
 	console.log("[Workers] Database connected");
 
 	EmailWorkerService.getInstance();
+	ExportWorkerService.getInstance();
 
 	console.log("[Workers] All workers registered and listening.");
 });
