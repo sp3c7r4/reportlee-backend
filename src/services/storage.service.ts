@@ -59,6 +59,9 @@ export class StorageService {
 	private constructor() {
 		const clientConfig: S3ClientConfig = {
 			region: config.aws.region,
+			/* @info - Newer SDKs bake a CRC32 of an empty body into a presigned PUT, so S3 rejects the real
+			 * file with BadDigest. Only compute a checksum where the API requires one. */
+			requestChecksumCalculation: "WHEN_REQUIRED",
 			credentials: {
 				accessKeyId: config.aws.accessKeyId,
 				secretAccessKey: config.aws.secretAccessKey,
