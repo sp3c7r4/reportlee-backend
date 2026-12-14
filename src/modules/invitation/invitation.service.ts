@@ -36,6 +36,7 @@ import {
 	lockWorkspace,
 	memberCounts,
 } from "@/modules/workspace/workspace.repository";
+import { CacheService } from "@/services/cache.service";
 import { EmailQueueService } from "@/services/queues/email.queue.service";
 import { logger } from "@/utils";
 import {
@@ -48,6 +49,7 @@ import {
 import type { Invitation } from "./invitation.model";
 import {
 	acceptIfPending,
+	accountExists,
 	countCreatedLast24h,
 	findByTokenHash,
 	findInWorkspace,
@@ -59,6 +61,7 @@ import {
 	pendingForEmail,
 	pendingHeadInviteForSpace,
 	revokeIfPending,
+	rotateIfPending,
 	sweepExpired,
 } from "./invitation.repository";
 
@@ -354,6 +357,95 @@ export class InvitationService {
 			});
 			return { id: String(row.id), status: "revoked" as const };
 		});
+
+	/**
+	 * @info - Admin, or the person who sent it, like revoke. The cooldown is spent only after that check, so a refused caller cannot lock the real sender out. The token is stored hashed, so the old
+	 * link cannot be shown again: resend issues a new one, kills the old, and mails it. The seat is
+	 * already held by the pending row, so no seat or daily-limit check. One resend a minute.
+	 */
+	resend = async (caller: Caller, invitationId: number) => {
+		const token = randomBytes(32).toString("base64url");
+		const sent = await getDb().transaction(async (tx) => {
+			const row = await findInWorkspace(tx, caller.workspaceId, invitationId);
+			if (row?.status !== "pending") {
+				return throwNotFoundError(INVITATION_MESSAGES.NOT_FOUND);
+			}
+			if (
+				caller.role !== "admin" &&
+				row.invitedByMembershipId !== caller.membershipId
+			) {
+				return throwForbiddenError(WORKSPACE_MESSAGES.FORBIDDEN);
+			}
+			const cooldown = `invitation:resend:${row.id}`;
+			if ((await CacheService.getInstance().incrBy(cooldown, 1, 60)) > 1) {
+				throw new CodedRateLimitError(
+					INVITATION_MESSAGES.RESEND_WAIT,
+					"INVITATION_RESEND_WAIT",
+					60,
+				);
+			}
+			if (!(await rotateIfPending(tx, row.id, hashToken(token)))) {
+				return throwNotFoundError(INVITATION_MESSAGES.NOT_FOUND);
+			}
+			await this.audit.record(tx, {
+				workspaceId: caller.workspaceId,
+				actorMembershipId: caller.membershipId,
+				action: "invitation.resent",
+				target: `invitation:${row.id}`,
+				summary: `Invitation ${row.id} resent`,
+			});
+			const workspace = await findWorkspace(tx, caller.workspaceId);
+			return { row, workspaceName: workspace?.name ?? "" };
+		});
+		try {
+			await EmailQueueService.getInstance().add(
+				EmailJobNames.INVITATION as never,
+				{
+					message: {
+						to: sent.row.email,
+						subject: INVITATION_MESSAGES.subject(sent.workspaceName),
+					},
+					template: EmailTemplates.INVITATION,
+					locals: {
+						workspaceName: sent.workspaceName,
+						role: sent.row.role,
+						inviteUrl: `${config.frontendUrl}/invite/${token}`,
+						expiresInDays: INVITE_EXPIRY_DAYS,
+					},
+					idempotencyKey: `invitation:${sent.row.id}:${hashToken(token).slice(0, 12)}`,
+				},
+				{ removeOnComplete: true, removeOnFail: { age: 86400 } },
+			);
+		} catch {
+			logger.warn(`Invitation email not queued for invitation ${sent.row.id}`);
+		}
+		return { id: String(sent.row.id), status: "pending" as const };
+	};
+
+	/**
+	 * @info - For a signed-out visitor holding the link. The token is a 256 bit secret that was
+	 * mailed to the invited address, so showing that address and whether it has an account tells the
+	 * holder nothing they could not read in the email. Every dead token gets the same 404. Accept
+	 * still demands a verified email that matches, so this grants nothing.
+	 */
+	lookup = async (token: string) => {
+		const found = await findByTokenHash(getReader(), hashToken(token));
+		if (
+			!found ||
+			found.workspace.deletedAt ||
+			found.invitation.status !== "pending" ||
+			found.expired
+		) {
+			return throwNotFoundError(INVITATION_MESSAGES.INVALID);
+		}
+		return {
+			workspaceName: found.workspace.name,
+			role: found.invitation.role,
+			spaceName: found.spaceName,
+			email: found.invitation.email,
+			accountExists: await accountExists(getReader(), found.invitation.email),
+		};
+	};
 
 	preview = async (userId: number, token: string) => {
 		const email = await this.users.assertVerified(userId);

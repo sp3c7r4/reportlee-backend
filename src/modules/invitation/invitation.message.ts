@@ -1,6 +1,8 @@
 export const INVITATION_MESSAGES = {
 	INVALID: "This invitation is not valid. Ask for a new one.",
 	NOT_FOUND: "Invitation not found.",
+	RESEND_WAIT:
+		"This invitation was just sent. Wait a minute before sending it again.",
 	ALREADY_MEMBER_OR_PENDING:
 		"That person is already in this Workspace or has a pending invitation.",
 	DEACTIVATED_MEMBER:

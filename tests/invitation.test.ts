@@ -12,6 +12,7 @@ import {
 	users,
 	workspaces,
 } from "@/db/postgres.schema";
+import { CacheService } from "@/services/cache.service";
 import {
 	buildApp,
 	call,
@@ -41,6 +42,9 @@ describe("invitations", () => {
 	beforeEach(async () => {
 		await resetTestDb();
 		resetQueue();
+		for (const id of [1, 2, 3, 4]) {
+			await CacheService.getInstance().delete(`invitation:resend:${id}`);
+		}
 	});
 	afterEach(() => resetQueue());
 
@@ -657,6 +661,130 @@ describe("invitations", () => {
 					)
 				).status,
 			).toBe(404);
+		});
+	});
+
+	describe("POST resend", () => {
+		it("rotates the link: the old one stops working, the new one is mailed, one seat is held", async () => {
+			const t = await createTeam();
+			const sent = await send(t.admin.id, t.workspace.id, [
+				staffRow(t, "a@example.com"),
+			]);
+			const oldToken = tokenOf(sent.data[0].inviteUrl);
+			const before = emailJobs.length;
+			const res = await call(
+				app,
+				"POST",
+				`${inv(t.workspace.id)}/${sent.data[0].id}/resend`,
+				await as(t.admin.id),
+			);
+			expect(res.status).toBe(200);
+			expect(res.data).toEqual({ id: sent.data[0].id, status: "pending" });
+			expect(emailJobs.length).toBe(before + 1);
+			const newUrl = JSON.stringify(emailJobs[emailJobs.length - 1]);
+			expect(newUrl).toContain("/invite/");
+			expect(newUrl).not.toContain(oldToken);
+			const [row] = await getDb().select().from(invitations);
+			expect(row?.tokenHash).not.toBe(hash(oldToken));
+			expect(row?.status).toBe("pending");
+			expect(await actions()).toContain("invitation.resent");
+		});
+
+		it("answers 429 for a second resend inside a minute", async () => {
+			const t = await createTeam();
+			const sent = await send(t.admin.id, t.workspace.id, [
+				staffRow(t, "a@example.com"),
+			]);
+			const url = `${inv(t.workspace.id)}/${sent.data[0].id}/resend`;
+			expect((await call(app, "POST", url, await as(t.admin.id))).status).toBe(
+				200,
+			);
+			expect((await call(app, "POST", url, await as(t.admin.id))).status).toBe(
+				429,
+			);
+		});
+
+		it("refuses a Head on someone else's row, a revoked row is 404, Staff is 403", async () => {
+			const t = await createTeam();
+			const sent = await send(t.admin.id, t.workspace.id, [
+				staffRow(t, "a@example.com"),
+				staffRow(t, "b@example.com"),
+			]);
+			const url = (id: string) => `${inv(t.workspace.id)}/${id}/resend`;
+			expect(
+				(await call(app, "POST", url(sent.data[0].id), await as(t.headUser.id)))
+					.status,
+			).toBe(403);
+			expect(
+				(
+					await call(
+						app,
+						"POST",
+						url(sent.data[0].id),
+						await as(t.staffUser.id),
+					)
+				).status,
+			).toBe(403);
+			await call(
+				app,
+				"DELETE",
+				`${inv(t.workspace.id)}/${sent.data[1].id}`,
+				await as(t.admin.id),
+			);
+			expect(
+				(await call(app, "POST", url(sent.data[1].id), await as(t.admin.id)))
+					.status,
+			).toBe(404);
+		});
+	});
+
+	describe("POST lookup (signed out)", () => {
+		const look = (token: string) =>
+			call(app, "POST", "/invitations/lookup", { body: { token } });
+
+		it("shows the invited address and whether it has an account, without a login", async () => {
+			const t = await createTeam();
+			await newcomer("known@example.com");
+			const res = await send(t.admin.id, t.workspace.id, [
+				staffRow(t, "known@example.com"),
+				staffRow(t, "fresh@example.com"),
+			]);
+			const known = await look(tokenOf(res.data[0].inviteUrl));
+			expect(known.status).toBe(200);
+			expect(known.data).toMatchObject({
+				email: "known@example.com",
+				accountExists: true,
+				role: "staff",
+			});
+			const fresh = await look(tokenOf(res.data[1].inviteUrl));
+			expect(fresh.data).toMatchObject({
+				email: "fresh@example.com",
+				accountExists: false,
+			});
+		});
+
+		it("answers the same 404 for an unknown, revoked and expired token", async () => {
+			const t = await createTeam();
+			const res = await send(t.admin.id, t.workspace.id, [
+				staffRow(t, "a@example.com"),
+				staffRow(t, "b@example.com"),
+			]);
+			await call(
+				app,
+				"DELETE",
+				`${inv(t.workspace.id)}/${res.data[0].id}`,
+				await as(t.admin.id),
+			);
+			await expire(Number(res.data[1].id));
+			const answers = await Promise.all([
+				look("x".repeat(43)),
+				look(tokenOf(res.data[0].inviteUrl)),
+				look(tokenOf(res.data[1].inviteUrl)),
+			]);
+			for (const a of answers) expect(a.status).toBe(404);
+			expect(
+				new Set(answers.map((a) => JSON.stringify(a.json?.error))).size,
+			).toBe(1);
 		});
 	});
 

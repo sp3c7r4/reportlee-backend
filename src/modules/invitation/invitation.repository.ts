@@ -146,6 +146,22 @@ export const revokeIfPending = async (tx: Tx, invitationId: number) => {
 	return rows.length > 0;
 };
 
+/** @info - Resend: a new token replaces the old one (the old link stops working) and the week starts again. */
+export const rotateIfPending = async (
+	tx: Tx,
+	invitationId: number,
+	tokenHash: string,
+) => {
+	const rows = await tx
+		.update(invitations)
+		.set({ tokenHash, expiresAt: sql`now() + interval '7 days'` })
+		.where(
+			and(eq(invitations.id, invitationId), eq(invitations.status, "pending")),
+		)
+		.returning({ id: invitations.id });
+	return rows.length > 0;
+};
+
 /** @info - Single use (D9): only a pending, unexpired row can be accepted, and only once. */
 export const acceptIfPending = async (
 	tx: Tx,
@@ -240,6 +256,16 @@ export const pendingHeadInviteForSpace = async (tx: Tx, spaceId: number) => {
 				eq(invitations.status, "pending"),
 			),
 		)
+		.limit(1);
+	return Boolean(row);
+};
+
+/** @info - Does an account already use this address. Used only by the token-gated lookup. */
+export const accountExists = async (tx: Tx, email: string) => {
+	const [row] = await tx
+		.select({ id: users.id })
+		.from(users)
+		.where(sql`lower(${users.email}) = ${email.toLowerCase()}`)
 		.limit(1);
 	return Boolean(row);
 };

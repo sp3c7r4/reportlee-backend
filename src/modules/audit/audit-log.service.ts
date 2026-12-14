@@ -12,6 +12,7 @@ export type AuditAction =
 	| "member.reactivated"
 	| "member.joined"
 	| "invitation.sent"
+	| "invitation.resent"
 	| "invitation.revoked"
 	| "report.submitted"
 	| "report.edited"

@@ -41,6 +41,13 @@ workspaceInvitationRouter.post(
 	zodEngine.validate.body(createInvitationsSchema, { log: false }),
 	controller.create,
 );
+workspaceInvitationRouter.post(
+	"/:invitationId/resend",
+	...scope,
+	zodEngine.validate.params(invitationParamsSchema),
+	requireWorkspaceRole("admin", "head"),
+	controller.resend,
+);
 workspaceInvitationRouter.delete(
 	"/:invitationId",
 	...scope,
@@ -57,6 +64,12 @@ export const invitationRouter = new Hono({ strict: true });
 
 const auth = [jwtService.validateToken, requireCaller] as const;
 
+/** @info - No jwt: the visitor is signed out. The token in the body is the credential. */
+invitationRouter.post(
+	"/lookup",
+	zodEngine.validate.body(tokenSchema, { log: false }),
+	controller.lookup,
+);
 invitationRouter.post(
 	"/preview",
 	...auth,

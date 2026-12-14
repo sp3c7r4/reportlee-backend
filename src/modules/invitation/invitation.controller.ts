@@ -39,6 +39,20 @@ export class InvitationController {
 		return sendSuccessResponse(c, data, StatusCodes.OK, { log: false });
 	};
 
+	resend = async (c: Context) => {
+		const data = await this.service.resend(
+			c.get("caller"),
+			Number(c.req.param("invitationId")),
+		);
+		return sendSuccessResponse(c, data, StatusCodes.OK, { log: false });
+	};
+
+	lookup = async (c: Context) => {
+		const { token } = validatedBody(c);
+		const data = await this.service.lookup(token);
+		return sendSuccessResponse(c, data, StatusCodes.OK, { log: false });
+	};
+
 	preview = async (c: Context) => {
 		const { token } = validatedBody(c);
 		const data = await this.service.preview(callerId(c), token);
