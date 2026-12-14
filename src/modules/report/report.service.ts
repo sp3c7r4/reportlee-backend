@@ -11,6 +11,14 @@ import { isClosed } from "@/modules/schedule/period-calendar";
 import type { ReportingPeriodRow } from "@/modules/schedule/schedule.model";
 import { findPeriodById } from "@/modules/schedule/schedule.repository";
 import { snapshotTasksFor } from "@/modules/task/task.snapshot";
+import { StorageService } from "@/services/storage.service";
+import {
+	ATTACHMENT_EXTENSIONS,
+	ATTACHMENT_MAX_BYTES,
+	extensionOf,
+	ownedKey,
+	reportFileKey,
+} from "./report.attachments";
 import {
 	type ReportDraftDto,
 	type ReportDto,
@@ -115,6 +123,7 @@ const mergeKpis = (
 
 /** @info - The content columns a body changes, merged onto the stored row. */
 const contentUpdate = (
+	userId: number,
 	report: ReportRow,
 	body: ContentBody,
 	sections: Partial<Record<Section, string>>,
@@ -127,6 +136,7 @@ const contentUpdate = (
 			name: a.name,
 			size: a.size,
 			type: a.type,
+			...(a.key && { key: ownedKey(userId, a.key) }),
 		})),
 	}),
 	...(tags !== undefined && { taggedMembershipIds: tags }),
@@ -199,6 +209,46 @@ export class ReportService {
 		return row && row.submissionStatus === "draft" ? toDraftDto(row) : null;
 	};
 
+	/** @info - A signed PUT for one file. The bytes go from the browser to the bucket, never through the API. */
+	presignAttachment = async (
+		userId: number,
+		file: { filename: string; contentType: string; size: number },
+	) => {
+		if (!ATTACHMENT_EXTENSIONS.has(extensionOf(file.filename)))
+			throw new FieldError({ file: REPORT_MESSAGES.ATTACHMENT_TYPE });
+		if (file.size > ATTACHMENT_MAX_BYTES)
+			throw new FieldError({ file: REPORT_MESSAGES.ATTACHMENT_TOO_BIG });
+		const signed =
+			await StorageService.getInstance().generatePresignedUploadUrl({
+				key: reportFileKey(userId, file.filename),
+				contentType: file.contentType,
+			});
+		return { uploadUrl: signed.url, key: signed.key };
+	};
+
+	/** @info - Anyone who may read the report may download its files. The key must belong to the report. */
+	attachmentDownload = async (
+		userId: number,
+		reportId: number,
+		key: string,
+	) => {
+		const { report } = await this.access.assertRead(
+			getReader(),
+			userId,
+			reportId,
+		);
+		const file = report.attachments.find((a) => a.key === key);
+		if (!file) return notFound();
+		const url = await StorageService.getInstance().generatePresignedDownloadUrl(
+			{
+				key,
+				expiresIn: 300,
+				responseContentDisposition: `attachment; filename="${encodeURIComponent(file.name)}"`,
+			},
+		);
+		return { url };
+	};
+
 	/** @info - E6, in the binding order of checks (D30). */
 	saveDraft = async (userId: number, body: DraftBody, now: Date) => {
 		const { period, caller } = await this.periodScope(
@@ -231,7 +281,7 @@ export class ReportService {
 			if (!row) return notFound();
 			if (row.submissionStatus !== "draft")
 				return conflict("ALREADY_SUBMITTED");
-			const values = contentUpdate(row, body, sections, tags);
+			const values = contentUpdate(userId, row, body, sections, tags);
 			return toDraftDto(
 				await updateReport(tx, row.id, { ...values, updatedAt: now }),
 			);
@@ -397,7 +447,7 @@ export class ReportService {
 			assertAccomplishments(sections.accomplishments ?? report.accomplishments);
 			const tags = await checkTags(tx, caller, body.taggedMembershipIds);
 			await insertRevision(tx, report.id, snapshotOf(report), now);
-			const values = contentUpdate(report, body, sections, tags);
+			const values = contentUpdate(userId, report, body, sections, tags);
 			const row = await updateReport(tx, report.id, {
 				...values,
 				reviewStatus: "pending",

@@ -7,10 +7,12 @@ import { wsIdParamSchema } from "@/modules/workspace/workspace.schema";
 import { JwtService, ZodEngine } from "@/services";
 import { ReportController } from "./report.controller";
 import {
+	downloadQuerySchema,
 	draftBodySchema,
 	draftQuerySchema,
 	editBodySchema,
 	listQuerySchema,
+	presignBodySchema,
 	reportIdParamSchema,
 	reviewBodySchema,
 	reviewQuerySchema,
@@ -45,6 +47,18 @@ reportRouter.patch(
 	...auth,
 	zodEngine.validate.body(draftBodySchema, { log: false }),
 	controller.saveDraft,
+);
+reportRouter.post(
+	"/attachments/presign",
+	...auth,
+	zodEngine.validate.body(presignBodySchema, { log: false }),
+	controller.presign,
+);
+reportRouter.get(
+	"/:id/attachments/download",
+	...byId,
+	zodEngine.validate.query(downloadQuerySchema),
+	controller.download,
 );
 reportRouter.get("/:id", ...byId, controller.read);
 reportRouter.patch(

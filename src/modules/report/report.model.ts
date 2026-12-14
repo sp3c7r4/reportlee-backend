@@ -48,6 +48,8 @@ export interface ReportAttachment {
 	name: string;
 	size: number;
 	type: string;
+	/** @info - Bucket key once the file is uploaded. Absent on older metadata-only rows. */
+	key?: string;
 }
 export interface ReportLocation {
 	latitude: number;

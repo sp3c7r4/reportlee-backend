@@ -17,7 +17,7 @@ export interface ReportDraftDto {
 	challenges: string;
 	plans: string;
 	kpis: ReportKpi[];
-	attachments: (ReportAttachment & { uploaded: false })[];
+	attachments: (ReportAttachment & { uploaded: boolean })[];
 	taggedMembershipIds: string[];
 	location: ReportLocation | null;
 	submissionStatus: "draft" | "submitted" | "late";
@@ -30,7 +30,7 @@ export interface RevisionContentDto {
 	challenges: string;
 	plans: string;
 	kpis: ReportKpi[];
-	attachments: (ReportAttachment & { uploaded: false })[];
+	attachments: (ReportAttachment & { uploaded: boolean })[];
 	taggedMembershipIds: string[];
 	location: ReportLocation | null;
 }
@@ -50,13 +50,14 @@ export interface ReportDto extends ReportDraftDto {
 	tasks: ReportTaskSnapshot[];
 }
 
-/* @info - Metadata only, nothing is uploaded in this slice (D14). */
+/* @info - `uploaded` is true once the file has a bucket key. The key is only ever used with a signed download. */
 const attachmentsDto = (list: ReportAttachment[]) =>
 	list.map((a) => ({
 		name: a.name,
 		size: a.size,
 		type: a.type,
-		uploaded: false as const,
+		...(a.key && { key: a.key }),
+		uploaded: Boolean(a.key),
 	}));
 
 export const toContentDto = (c: ReportContentSnapshot): RevisionContentDto => ({

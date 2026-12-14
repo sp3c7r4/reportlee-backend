@@ -3,7 +3,12 @@ import { StatusCodes } from "http-status-codes";
 import { sendSuccessResponse } from "@/helpers/response";
 import { validatedBody } from "@/helpers/validated";
 import { callerId } from "@/middlewares/auth/workspace-guards";
-import type { ListQuery, ReviewBody, ReviewQuery } from "./report.schema";
+import type {
+	ListQuery,
+	PresignBody,
+	ReviewBody,
+	ReviewQuery,
+} from "./report.schema";
 import { ReportService } from "./report.service";
 
 /* @info - `{ log: false }` everywhere: report bodies are personal data (AC23). D21: one `now` per request. */
@@ -53,6 +58,24 @@ export class ReportController {
 			callerId(c),
 			validatedBody(c),
 			new Date(),
+		);
+		return sendSuccessResponse(c, data, StatusCodes.OK, quiet);
+	};
+
+	presign = async (c: Context) => {
+		const data = await this.service.presignAttachment(
+			callerId(c),
+			validatedBody<PresignBody>(c),
+		);
+		return sendSuccessResponse(c, data, StatusCodes.CREATED, quiet);
+	};
+
+	download = async (c: Context) => {
+		const { key } = validQuery<{ key: string }>(c);
+		const data = await this.service.attachmentDownload(
+			callerId(c),
+			this.id(c),
+			key,
 		);
 		return sendSuccessResponse(c, data, StatusCodes.OK, quiet);
 	};

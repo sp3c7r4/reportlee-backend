@@ -22,6 +22,7 @@ const attachment = z.looseObject({
 	name: z.string().min(1).max(255),
 	size: z.number().int().min(0).max(10485760),
 	type: z.string().max(100),
+	key: z.string().max(300).optional(),
 });
 const finite = z.number().refine(Number.isFinite, "Enter a number.");
 const location = z
@@ -81,6 +82,16 @@ export const editBodySchema = z
 		}
 	});
 export type EditBody = ContentBody;
+
+export const presignBodySchema = z.object({
+	filename: z.string("Enter a file name.").min(1).max(255),
+	contentType: z.string().min(1).max(100),
+	size: z.number().int().min(0).max(10485760, "Files can be 10 MB at most."),
+});
+export const downloadQuerySchema = z.object({
+	key: z.string().min(1).max(300),
+});
+export type PresignBody = z.infer<typeof presignBodySchema>;
 
 export const reportIdParamSchema = z.object({ id: idString });
 

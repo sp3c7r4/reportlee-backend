@@ -1,6 +1,9 @@
 /** @info - User-facing strings. No em dash, no SQL, no stack trace. */
 export const REPORT_MESSAGES = {
 	NOT_FOUND: "Not found.",
+	ATTACHMENT_INVALID: "One of the attachments is not valid. Upload it again.",
+	ATTACHMENT_TYPE: "This file type is not allowed.",
+	ATTACHMENT_TOO_BIG: "Files can be 10 MB at most.",
 	GENERIC: "Something went wrong. Try again.",
 	NOT_AUTHOR: "Only the author can do this.",
 	ADMIN_CANNOT_AUTHOR: "Admins review reports and do not submit them.",
