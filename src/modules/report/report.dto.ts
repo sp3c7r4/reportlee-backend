@@ -1,3 +1,4 @@
+import type { ReportTaskSnapshot } from "@/modules/task/task.types";
 import type {
 	ReportAttachment,
 	ReportContentSnapshot,
@@ -45,6 +46,8 @@ export interface ReportDto extends ReportDraftDto {
 	revisions: { at: string; previous: RevisionContentDto }[];
 	events: { kind: ReportEventKind; at: string; actorMembershipId: string }[];
 	comments: [];
+	/** @info - What the author held when they submitted. Empty for older reports. */
+	tasks: ReportTaskSnapshot[];
 }
 
 /* @info - Metadata only, nothing is uploaded in this slice (D14). */
@@ -102,6 +105,7 @@ export const toReportDto = (
 		actorMembershipId: String(e.actorMembershipId),
 	})),
 	comments: [],
+	tasks: r.tasksSnapshot ?? [],
 });
 
 export const snapshotOf = (r: ReportRow): ReportContentSnapshot => ({

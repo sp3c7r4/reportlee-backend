@@ -3,6 +3,7 @@
  * moves and deletes it. The server decides every one of these, whatever the pickers showed.
  */
 import "./helpers/app";
+import { sql } from "drizzle-orm";
 import type { Hono } from "hono";
 import {
 	afterEach,
@@ -13,6 +14,7 @@ import {
 	it,
 	vi,
 } from "vitest";
+import { getDb } from "@/db/postgres.db";
 import { buildApp, call, resetQueue } from "./helpers/app";
 import { sessionFor } from "./helpers/auth";
 import { resetTestDb, setupTestDb } from "./helpers/db";
@@ -337,6 +339,90 @@ describe("tasks", () => {
 				},
 			);
 			expect(own.status).toBe(403);
+		});
+	});
+
+	describe("frozen into the report at submit", () => {
+		it("carries open tasks and those finished in the cycle, and does not move afterwards", async () => {
+			const open = (
+				await create(team.staffUser.id, { mode: "self", title: "Open one" })
+			).data.id;
+			const doneNow = (
+				await create(team.staffUser.id, {
+					mode: "self",
+					title: "Done this cycle",
+				})
+			).data.id;
+			await req(team.staffUser.id, "PATCH", `/tasks/${doneNow}`, {
+				status: "done",
+			});
+			const old = (
+				await create(team.staffUser.id, {
+					mode: "self",
+					title: "Done long ago",
+				})
+			).data.id;
+			await req(team.staffUser.id, "PATCH", `/tasks/${old}`, {
+				status: "done",
+			});
+			await getDb().execute(
+				sql`update tasks set completed_at = '2026-10-01T10:00:00Z' where id = ${Number(old)}`,
+			);
+			await create(other.user.id, { mode: "self", title: "Someone else's" });
+
+			const period = await createPeriod(
+				ws,
+				"2026-10-26T00:00:00.000Z",
+				"2026-11-01T23:59:59.000Z",
+				"2026-11-02T17:00:00.000Z",
+				"Week of 26 October",
+			);
+			const draft = await req(team.staffUser.id, "PATCH", "/reports/draft", {
+				periodId: String(period.id),
+				accomplishments: LONG,
+			});
+			const submitted = await req(
+				team.staffUser.id,
+				"POST",
+				`/reports/${draft.data.id}/submit`,
+			);
+			const titles = (r: { data: { tasks: { title: string }[] } }) =>
+				r.data.tasks.map((t) => t.title).sort();
+			expect(titles(submitted)).toEqual(["Done this cycle", "Open one"]);
+			expect(submitted.data.tasks[0]).toHaveProperty("assignedByName");
+
+			await req(team.staffUser.id, "PATCH", `/tasks/${open}`, {
+				status: "doing",
+			});
+			const read = await req(
+				team.staffUser.id,
+				"GET",
+				`/reports/${draft.data.id}`,
+			);
+			const frozen = read.data.tasks.find(
+				(t: { title: string }) => t.title === "Open one",
+			);
+			expect(frozen.status).toBe("todo");
+		});
+
+		it("answers an empty list for a report with no tasks", async () => {
+			const period = await createPeriod(
+				ws,
+				"2026-10-26T00:00:00.000Z",
+				"2026-11-01T23:59:59.000Z",
+				"2026-11-02T17:00:00.000Z",
+				"Week of 26 October",
+			);
+			const draft = await req(team.staffUser.id, "PATCH", "/reports/draft", {
+				periodId: String(period.id),
+				accomplishments: LONG,
+			});
+			const submitted = await req(
+				team.staffUser.id,
+				"POST",
+				`/reports/${draft.data.id}/submit`,
+			);
+			expect(submitted.data.tasks).toEqual([]);
 		});
 	});
 });

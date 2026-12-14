@@ -10,6 +10,7 @@ import {
 import { isClosed } from "@/modules/schedule/period-calendar";
 import type { ReportingPeriodRow } from "@/modules/schedule/schedule.model";
 import { findPeriodById } from "@/modules/schedule/schedule.repository";
+import { snapshotTasksFor } from "@/modules/task/task.snapshot";
 import {
 	type ReportDraftDto,
 	type ReportDto,
@@ -271,6 +272,12 @@ export class ReportService {
 				submittedAt: now,
 				reviewStatus: "pending",
 				editWindowMinutes: workspace.editWindowMinutes,
+				tasksSnapshot: await snapshotTasksFor(
+					tx,
+					caller.membershipId,
+					caller.workspaceId,
+					period,
+				),
 				updatedAt: now,
 			});
 			await insertEvent(tx, row.id, "submitted", caller.membershipId, now);

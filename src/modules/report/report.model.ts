@@ -16,6 +16,7 @@ import { timestamps } from "@/models/timestamps.b.model";
 import { memberships } from "@/modules/membership/membership.model";
 import { reportingPeriods } from "@/modules/schedule/schedule.model";
 import { spaces } from "@/modules/space/space.model";
+import type { ReportTaskSnapshot } from "@/modules/task/task.types";
 import { workspaces } from "@/modules/workspace/workspace.model";
 
 export const reportSubmissionStatus = pgEnum("report_submission_status", [
@@ -87,6 +88,8 @@ export const reports = pgTable(
 			.default([])
 			.notNull(),
 		location: jsonb("location").$type<ReportLocation | null>(),
+		/** @info - Frozen at submit (report-includes-tasks). Null on reports submitted before 0006. */
+		tasksSnapshot: jsonb("tasks_snapshot").$type<ReportTaskSnapshot[] | null>(),
 		submissionStatus: reportSubmissionStatus("submission_status")
 			.default("draft")
 			.notNull(),
