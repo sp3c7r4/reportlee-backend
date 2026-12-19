@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { adminBlogRouter } from "@/modules/blog";
 import { JwtService, ZodEngine } from "@/services";
 import { PlatformController } from "./platform.controller";
 import { requirePlatformAdmin } from "./platform.guard";
@@ -52,6 +53,7 @@ platformRouter.post(
 
 platformRouter.use("*", jwt.validateToken, requirePlatformAdmin);
 
+platformRouter.route("/blog", adminBlogRouter);
 platformRouter.get("/me", controller.me);
 platformRouter.get("/operators", controller.listOperators);
 platformRouter.post(

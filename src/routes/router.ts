@@ -3,6 +3,7 @@ import { healthCheck } from "@/helpers";
 import { assistantRouter } from "@/modules/assistant";
 import { auditRouter } from "@/modules/audit";
 import { authRouter } from "@/modules/auth";
+import { blogRouter } from "@/modules/blog";
 import { commentRouter } from "@/modules/comment";
 import { exportRouter } from "@/modules/export";
 import {
@@ -52,3 +53,4 @@ router.route("/tasks", taskRouter);
 router.route("/reports", reportRouter);
 router.route("/assistant", assistantRouter);
 router.route("/admin", platformRouter);
+router.route("/blog", blogRouter);
