@@ -12,6 +12,7 @@ import {
 import { meRouter } from "@/modules/me";
 import { memberRouter } from "@/modules/membership";
 import { notificationRouter } from "@/modules/notifications";
+import { platformRouter } from "@/modules/platform";
 import { reportRouter, workspaceReportRouter } from "@/modules/report";
 import { periodRouter, scheduleRouter } from "@/modules/schedule";
 import { searchRouter } from "@/modules/search";
@@ -50,3 +51,4 @@ router.route("/reports/:id/tasks", reportTaskRouter);
 router.route("/tasks", taskRouter);
 router.route("/reports", reportRouter);
 router.route("/assistant", assistantRouter);
+router.route("/admin", platformRouter);

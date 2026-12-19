@@ -12,6 +12,7 @@
     "test:watch": "vitest",
     "seed": "node --import tsx app/seed-migrations.ts",
     "seed:dev": "node --import tsx scripts/seed-dev.ts",
+    "grant:operator": "node --import tsx scripts/grant-platform-admin.ts",
     "migrate": "node --import tsx app/migrate.ts",
     "migrate:rebuild": "node --import tsx scripts/rebuild-db.ts && npm run migrate",
     "migrate:create": "npx drizzle-kit generate",

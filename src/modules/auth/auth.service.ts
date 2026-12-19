@@ -210,11 +210,23 @@ export class AuthService {
 		}
 		await this.loginThrottle.reset(email, data.ipAddress);
 
-		const authId = generateAuthId(user!.id.toString());
+		return this.startSession(userAny, data);
+	};
+
+	/**
+	 * @info - Everything after a proven identity: roles, the cached session, last-login time, tokens and the
+	 * session registry row. Shared by the public sign-in and the operator sign-in, so there is one way to mint a session.
+	 */
+	startSession = async (
+		userAny: any,
+		data: { userAgent?: string; ipAddress?: string; location?: string },
+	) => {
+		const user = userAny;
+		const authId = generateAuthId(user.id.toString());
 
 		/* Get user's roles for the JWT — may be empty for new users who haven't picked a role */
 		const userRoles = await this.userRoleRepo.findMany(
-			eq(user_roles.userId, user!.id),
+			eq(user_roles.userId, user.id),
 		);
 		const primaryRole = userRoles[0]?.role ?? "";
 
@@ -231,7 +243,7 @@ export class AuthService {
 			TTL.IN_30_MINUTES,
 		);
 
-		await this.userRepo.update(user!.id, {
+		await this.userRepo.update(user.id, {
 			lastLoginAt: new Date(),
 		} as any);
 

@@ -5,7 +5,7 @@ import { users } from "./user.model";
 import { user_roles } from "./user-role.model";
 
 /** @info - Fixed key for pg_advisory_xact_lock: every role change queues on it. */
-const ROLE_CHANGE_LOCK_KEY = 7_204_001;
+export const ROLE_CHANGE_LOCK_KEY = 7_204_001;
 
 export type ReplaceRoleResult =
 	| { ok: true; previous: string[] }
