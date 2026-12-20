@@ -300,6 +300,40 @@ describe("platform admin", () => {
 			expect(emailJobs.length).toBe(5);
 		});
 
+		it("does not let wrong passwords use up the operator's code allowance", async () => {
+			const op = await operator();
+			for (let i = 0; i < 6; i++) {
+				await call(app, "POST", "/admin/auth/login", {
+					headers: { "X-Forwarded-For": `198.51.100.${i + 1}` },
+					body: { email: op.email, password: "wrong-password-1" },
+				});
+			}
+			const before = emailJobs.length;
+			const good = await login(op.email);
+			expect(good.status).toBe(200);
+			expect(emailJobs.length).toBe(before + 1);
+			expect((await verify(good.data.challengeToken, lastCode())).status).toBe(
+				200,
+			);
+		});
+
+		it("does not accept the operator refresh token as the Bearer for /admin", async () => {
+			const op = await operator();
+			const { refreshToken } = await signIn(op.email);
+			const res = await call(app, "GET", "/admin/me", {
+				headers: { Authorization: `Bearer ${refreshToken}` },
+			});
+			expect(res.status).toBe(401);
+		});
+
+		it("creates no counter for a made-up challenge token", async () => {
+			const res = await verify("f".repeat(64), "123456");
+			expect(res.status).toBe(401);
+			expect(
+				await CacheService.getInstance().get(`admin:tries:${"f".repeat(64)}`),
+			).toBeNull();
+		});
+
 		it("limits wrong passwords per email across addresses", async () => {
 			const op = await operator();
 			let last = 0;

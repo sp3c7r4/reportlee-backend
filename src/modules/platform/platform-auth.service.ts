@@ -53,12 +53,17 @@ const triesKey = (token: string) => `admin:tries:${token}`;
 const issueKey = (email: string) => `admin:issue:${email}`;
 
 /** @info - The `op` claim of a token, or null when it is not an operator token or not valid. */
-export const operatorClaim = (token: string | undefined): string | null => {
+export const operatorClaim = (
+	token: string | undefined,
+	options: { accessOnly?: boolean } = {},
+): string | null => {
 	if (!token) return null;
 	try {
 		const payload = JwtService.getInstance().verifyToken<
-			IJwtPayload & { op?: string }
+			IJwtPayload & { op?: string; refreshId?: string }
 		>(token);
+		/* @info - A refresh token carries `refreshId` and lives 7 days. It must never pass as the Bearer for /admin. */
+		if (options.accessOnly && payload.refreshId) return null;
 		return typeof payload.op === "string" ? payload.op : null;
 	} catch {
 		return null;
@@ -114,18 +119,17 @@ export class PlatformAuthService {
 			this.dummyHash = this.enc.hash(randomBytes(16).toString("hex"));
 		const hash = user?.passwordHash ?? (await this.dummyHash);
 		const passwordOk = await this.enc.compare(input.password, hash);
-		const issued = await this.cache.incrBy(
-			issueKey(email),
-			1,
-			TTL.IN_15_MINUTES,
-		);
-		const ok =
-			issued <= ISSUE_LIMIT &&
+		const wouldSend =
 			Boolean(found?.isOperator) &&
 			passwordOk &&
 			!user.deletedAt &&
 			!user.suspendedAt &&
 			Boolean(user.passwordHash);
+		/* @info - Counted only when a code would really go out, so a stranger's wrong guesses cannot use up the operator's allowance. */
+		const ok =
+			wouldSend &&
+			(await this.cache.incrBy(issueKey(email), 1, TTL.IN_15_MINUTES)) <=
+				ISSUE_LIMIT;
 
 		const challengeToken = this.newToken();
 		if (!ok) {
@@ -177,6 +181,9 @@ export class PlatformAuthService {
 		meta: { userAgent?: string; ipAddress?: string; location?: string },
 	) => {
 		const key = challengeKey(input.challengeToken);
+		/* @info - An unknown token creates no counter key. */
+		if (!(await this.cache.get(key)))
+			throwUnauthorizedError(PLATFORM_MESSAGES.CODE_EXPIRED);
 		const tries = await this.cache.incrBy(
 			triesKey(input.challengeToken),
 			1,

@@ -61,7 +61,7 @@ export const requirePlatformAdmin = async (c: Context, next: Next) => {
 	if (
 		!session ||
 		Date.now() - session.signedInAt > HARD_CAP_MS ||
-		operatorClaim(bearer) !== session.sid
+		operatorClaim(bearer, { accessOnly: true }) !== session.sid
 	) {
 		/* @info - Only an expired session is cleared here, so a stranger's wrong token cannot end the real one. */
 		if (session && Date.now() - session.signedInAt > HARD_CAP_MS)
