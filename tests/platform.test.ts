@@ -323,6 +323,19 @@ describe("platform admin", () => {
 	});
 
 	describe("audit log", () => {
+		it("records the caller address on an operator action", async () => {
+			const op = await operator();
+			const { headers } = await signIn(op.email);
+			const res = await call(app, "POST", "/admin/blog/posts", {
+				headers: { ...headers, "X-Forwarded-For": "203.0.113.9" },
+				body: { title: "Address check" },
+			});
+			expect(res.status).toBe(201);
+			const rows = await q(
+				"select ip from platform_audit_logs where action = 'blog.created'",
+			);
+			expect(rows[0]?.ip).toBe("203.0.113.9");
+		});
 		it("lists newest first and holds no password, code or token (AC8)", async () => {
 			const op = await operator();
 			const { headers } = await signIn(op.email);

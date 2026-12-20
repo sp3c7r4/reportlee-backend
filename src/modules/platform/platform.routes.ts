@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { metadataGrabber } from "@/middlewares";
 import { adminBlogRouter } from "@/modules/blog";
 import { JwtService, ZodEngine } from "@/services";
 import { PlatformController } from "./platform.controller";
@@ -24,6 +25,9 @@ const zod = ZodEngine.getInstance();
 const quiet = { log: false } as const;
 
 /* @info - Every answer under /admin, public or not, stays out of search engines and caches. */
+/* @info - Without this the audit log has no address or browser for any operator action. */
+platformRouter.use("*", metadataGrabber);
+
 platformRouter.use("*", async (c, next) => {
 	c.header("X-Robots-Tag", "noindex, nofollow");
 	c.header("Cache-Control", "no-store");
