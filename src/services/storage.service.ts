@@ -26,6 +26,7 @@ interface PresignedUploadParams {
 	contentType: string;
 	expiresIn?: number;
 	cacheControl?: string;
+	contentLength?: number;
 }
 
 interface PresignedDownloadParams {
@@ -102,6 +103,7 @@ export class StorageService {
 		contentType,
 		expiresIn = TTL.IN_AN_HOUR,
 		cacheControl,
+		contentLength,
 	}: PresignedUploadParams): Promise<{
 		url: string;
 		key: string;
@@ -112,6 +114,7 @@ export class StorageService {
 			Key: this.k(key),
 			ContentType: contentType,
 			...(cacheControl ? { CacheControl: cacheControl } : {}),
+			...(contentLength !== undefined ? { ContentLength: contentLength } : {}),
 		});
 		const url = await getSignedUrl(this.client, command, { expiresIn });
 		return { url, key, bucket: this.bucket };

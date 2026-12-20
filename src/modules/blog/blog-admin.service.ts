@@ -169,7 +169,13 @@ export class BlogAdminService {
 		},
 		meta: Meta,
 	) => {
-		if (input.coverKey && !input.coverKey.startsWith(`reportlee/blog/${id}/`)) {
+		/* @info - Exactly what the cover presign issues: this post's folder, one file, an image extension. No `..`, no slashes. */
+		if (
+			input.coverKey &&
+			!new RegExp(
+				`^reportlee/blog/${id}/[A-Za-z0-9_-]+\\.(png|jpg|jpeg|webp)$`,
+			).test(input.coverKey)
+		) {
 			throw new FieldError({ coverKey: BLOG_MESSAGES.COVER_INVALID });
 		}
 		const row = await this.mutate(id, input.version, (current) => {
@@ -282,6 +288,8 @@ export class BlogAdminService {
 			await StorageService.getInstance().generatePresignedUploadUrl({
 				key,
 				contentType: file.contentType,
+				/* @info - Signed into the URL, so the stored object cannot be larger than the size that was checked. */
+				contentLength: file.size,
 			});
 		return { uploadUrl: signed.url, key: signed.key };
 	};

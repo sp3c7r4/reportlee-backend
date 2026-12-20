@@ -22,7 +22,10 @@ export const LOGIN_THROTTLED_MESSAGE =
  * lower-casing; it is a cache key, not a log line, and it expires with the window.
  */
 export class LoginThrottle {
-	constructor(private readonly store: ThrottleStore) {}
+	constructor(
+		private readonly store: ThrottleStore,
+		private readonly limit: number = LOGIN_LIMIT,
+	) {}
 
 	private key = (email: string, ip: string | undefined) =>
 		`login:fail:${email.toLowerCase()}:${ip ?? "unknown"}`;
@@ -30,7 +33,7 @@ export class LoginThrottle {
 	/** @info - Throws the 429 when the limit is already spent. Reads, never increments. */
 	assertAllowed = async (email: string, ip: string | undefined) => {
 		const failures = await this.store.get<number>(this.key(email, ip));
-		if (failures !== null && Number(failures) >= LOGIN_LIMIT) {
+		if (failures !== null && Number(failures) >= this.limit) {
 			throw new CodedRateLimitError(
 				LOGIN_THROTTLED_MESSAGE,
 				LOGIN_THROTTLED,

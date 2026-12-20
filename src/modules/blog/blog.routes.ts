@@ -1,5 +1,6 @@
 import { type Context, Hono } from "hono";
 import { CodedRateLimitError } from "@/errors/CodedRateLimit";
+import { metadataGrabber } from "@/middlewares";
 import { ZodEngine } from "@/services";
 import { CacheService } from "@/services/cache.service";
 import { BlogController } from "./blog.controller";
@@ -27,6 +28,9 @@ const quiet = { log: false } as const;
 export const blogRouter = new Hono({ strict: true });
 export const PUBLIC_LIMIT = 120;
 
+/* @info - Without this every visitor has no address and shares one bucket, so 120 reads a minute from anyone would lock everyone out. */
+blogRouter.use("*", metadataGrabber);
+
 blogRouter.use("*", async (c, next) => {
 	const ip =
 		((c as Context).get("clientMetadata") as { ipAddress?: string } | undefined)
@@ -44,8 +48,10 @@ blogRouter.use("*", async (c, next) => {
 			60,
 		);
 	}
-	c.header("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
 	await next();
+	/* @info - Only a good answer may be cached. A 404 or an error must not stick in a shared cache. */
+	if (c.res.status === 200)
+		c.header("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
 });
 blogRouter.get(
 	"/posts",

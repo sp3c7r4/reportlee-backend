@@ -23,7 +23,11 @@ describe("platform admin", () => {
 		call(app, "POST", "/admin/auth/login", { body: { email, password } });
 	const verify = (challengeToken: string, code: string) =>
 		call(app, "POST", "/admin/auth/verify", { body: { challengeToken, code } });
-	const lastCode = () => String((emailJobs.at(-1)?.data as any).locals.otp);
+	const lastCode = () => {
+		const job = emailJobs.at(-1);
+		if (!job) throw new Error("no code email was sent");
+		return String((job.data as any).locals.otp);
+	};
 	const operator = (overrides = {}) =>
 		createUser({ platformAdmin: true, passwordHash: hash, ...overrides });
 	/** @info - Full two-step sign-in; returns the bearer header and the refresh token. */
@@ -176,9 +180,11 @@ describe("platform admin", () => {
 		it("ends an operator session older than 8 hours (AC6)", async () => {
 			const op = await operator();
 			const { headers, userId } = await signIn(op.email);
+			const key = `admin:sess:${userId}`;
+			const live = await CacheService.getInstance().get<any>(key);
 			await CacheService.getInstance().set(
-				`admin:sess:${userId}`,
-				{ signedInAt: Date.now() - 9 * 3600 * 1000 },
+				key,
+				{ ...live, signedInAt: Date.now() - 9 * 3600 * 1000 },
 				1800,
 			);
 			expect((await call(app, "GET", "/admin/me", { headers })).status).toBe(
@@ -186,14 +192,144 @@ describe("platform admin", () => {
 			);
 		});
 
+		it("ends an operator session after 30 idle minutes, and keeps one that is used (AC6)", async () => {
+			vi.useFakeTimers({ toFake: ["Date"] });
+			try {
+				const { JwtService } = await import("@/services/jwt.service");
+				const jwt = JwtService.getInstance();
+				vi.spyOn(AuthService.getInstance(), "refresh").mockImplementation(
+					async () =>
+						({
+							accessToken: jwt.generateToken("auth:1-1-abc"),
+							refreshToken: jwt.generateTokenFromPayload(
+								{ authId: "auth:1-1-abc", refreshId: "r-next" },
+								600,
+							),
+						}) as never,
+				);
+				const refresh = (token: string) =>
+					call(app, "POST", "/admin/auth/refresh", {
+						body: { refreshToken: token },
+					});
+				const op = await operator();
+				const { headers, refreshToken } = await signIn(op.email);
+
+				/* @info - Used at 20 minutes, so the window slides: 45 minutes after sign-in is only 25 idle. */
+				vi.setSystemTime(Date.now() + 20 * 60 * 1000);
+				expect((await call(app, "GET", "/admin/me", { headers })).status).toBe(
+					200,
+				);
+				vi.setSystemTime(Date.now() + 25 * 60 * 1000);
+				expect((await refresh(refreshToken)).status).toBe(200);
+
+				/* @info - Then nothing for 31 minutes: the session is gone, and a refresh cannot bring it back. */
+				vi.setSystemTime(Date.now() + 31 * 60 * 1000);
+				expect((await refresh(refreshToken)).status).toBe(401);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it("does not let a dashboard token for the same person open /admin while the operator session lives", async () => {
+			const op = await operator();
+			await signIn(op.email);
+			const dashboard = await sessionFor(op.id);
+			const res = await call(app, "GET", "/admin/operators", {
+				headers: dashboard,
+			});
+			expect(res.status).toBe(401);
+			/* @info - And the real operator session was not ended by the stranger's try. */
+			expect(
+				await CacheService.getInstance().get(`admin:sess:${op.id}`),
+			).not.toBeNull();
+		});
+
+		it("refuses a dashboard refresh token at /admin/auth/refresh and cannot sign the operator out with it", async () => {
+			const { JwtService } = await import("@/services/jwt.service");
+			const op = await operator();
+			const { headers } = await signIn(op.email);
+			const authId = `auth:${op.id}-1-abc`;
+			const dashboardRefresh =
+				JwtService.getInstance().generateTokenFromPayload(
+					{ authId, refreshId: `refresh:${op.id}-x`, userType: "admin" },
+					600,
+				);
+			expect(
+				(
+					await call(app, "POST", "/admin/auth/refresh", {
+						body: { refreshToken: dashboardRefresh },
+					})
+				).status,
+			).toBe(401);
+			await call(app, "POST", "/admin/auth/logout", {
+				body: { refreshToken: dashboardRefresh },
+			});
+			expect((await call(app, "GET", "/admin/me", { headers })).status).toBe(
+				200,
+			);
+			expect(
+				(
+					await q(
+						"select 1 from platform_audit_logs where action = 'admin.signout'",
+					)
+				).length,
+			).toBe(0);
+		});
+
+		it("counts code tries atomically: parallel wrong guesses cannot buy more than five", async () => {
+			const op = await operator();
+			const step = await login(op.email);
+			const code = lastCode();
+			const wrong = code === "000000" ? "111111" : "000000";
+			await Promise.all(
+				Array.from({ length: 12 }, () =>
+					verify(step.data.challengeToken, wrong),
+				),
+			);
+			/* @info - The challenge is void, so even the right code is refused now. */
+			expect((await verify(step.data.challengeToken, code)).status).toBe(401);
+		});
+
+		it("sends only five codes per email in a window, and answers the rest the same way", async () => {
+			const op = await operator();
+			for (let i = 0; i < 7; i++) {
+				const res = await login(op.email);
+				expect(res.status).toBe(200);
+				expect(res.data.challengeToken).toBeTruthy();
+			}
+			expect(emailJobs.length).toBe(5);
+		});
+
+		it("limits wrong passwords per email across addresses", async () => {
+			const op = await operator();
+			let last = 0;
+			for (let i = 0; i < 40 && last !== 429; i++) {
+				last = (
+					await call(app, "POST", "/admin/auth/login", {
+						headers: { "X-Forwarded-For": `198.51.100.${i + 1}` },
+						body: { email: op.email, password: "wrong-password-1" },
+					})
+				).status;
+			}
+			expect(last).toBe(429);
+		});
+
 		it("refreshes only while the operator session lives, and signs out (AC6)", async () => {
 			const op = await operator();
 			const { refreshToken, userId, headers } = await signIn(op.email);
 			/* @info - Rotation itself is the public flow's and needs real Redis; this test is about the operator gate in front of it. */
-			vi.spyOn(AuthService.getInstance(), "refresh").mockResolvedValue({
-				accessToken: "a",
-				refreshToken: "r",
-			} as never);
+			const { JwtService } = await import("@/services/jwt.service");
+			const jwt = JwtService.getInstance();
+			vi.spyOn(AuthService.getInstance(), "refresh").mockImplementation(
+				async () =>
+					({
+						accessToken: jwt.generateToken(`auth:${userId}-1-abc`),
+						refreshToken: jwt.generateTokenFromPayload(
+							{ authId: `auth:${userId}-1-abc`, refreshId: "r-next" },
+							600,
+						),
+					}) as never,
+			);
 			expect(
 				(
 					await call(app, "POST", "/admin/auth/refresh", {
@@ -225,6 +361,17 @@ describe("platform admin", () => {
 	});
 
 	describe("operators", () => {
+		it("will not grant the role to an unverified or suspended account", async () => {
+			const op = await operator();
+			const unverified = await createUser({ emailVerified: false } as any);
+			const { headers } = await signIn(op.email);
+			const res = await call(app, "POST", "/admin/operators", {
+				headers,
+				body: { email: unverified.email },
+			});
+			expect(res.status).toBe(404);
+		});
+
 		it("grants by email, once, and never creates an account", async () => {
 			const op = await operator();
 			const target = await createUser();

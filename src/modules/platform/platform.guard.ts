@@ -11,6 +11,7 @@ import {
 	HARD_CAP_MS,
 	IDLE_TTL,
 	type OperatorSession,
+	operatorClaim,
 	sessionKey,
 } from "./platform-auth.service";
 
@@ -55,8 +56,16 @@ export const requirePlatformAdmin = async (c: Context, next: Next) => {
 
 	const cache = CacheService.getInstance();
 	const session = await cache.get<OperatorSession>(sessionKey(userId));
-	if (!session || Date.now() - session.signedInAt > HARD_CAP_MS) {
-		if (session) await cache.delete(sessionKey(userId));
+	/* @info - The token must be the one minted by the operator sign-in. A dashboard token for the same person has no `op`. */
+	const bearer = c.req.header("Authorization")?.split(" ")[1];
+	if (
+		!session ||
+		Date.now() - session.signedInAt > HARD_CAP_MS ||
+		operatorClaim(bearer) !== session.sid
+	) {
+		/* @info - Only an expired session is cleared here, so a stranger's wrong token cannot end the real one. */
+		if (session && Date.now() - session.signedInAt > HARD_CAP_MS)
+			await cache.delete(sessionKey(userId));
 		return sendErrorResponse(
 			c,
 			{ message: PLATFORM_MESSAGES.SIGNED_OUT },

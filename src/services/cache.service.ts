@@ -66,6 +66,13 @@ export class CacheService {
 		return value;
 	};
 
+	/* @info - Read and remove in one step. Two requests holding the same single-use value cannot both get it. */
+	take = async <T>(key: string): Promise<T | null> => {
+		const result = await this.redis.multi().get(key).del(key).exec();
+		const value = result?.[0]?.[1] as string | null | undefined;
+		return value ? (JSON.parse(value) as T) : null;
+	};
+
 	get = async <T>(key: string): Promise<T | null> => {
 		const value = await this.redis.get(key);
 		return value ? (JSON.parse(value) as T) : null;

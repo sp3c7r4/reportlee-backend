@@ -5,14 +5,17 @@ import {
 	timingSafeEqual,
 } from "node:crypto";
 import { and, eq } from "drizzle-orm";
+import { TTL } from "@/constants";
 import { getDb } from "@/db/postgres.db";
 import { user_roles } from "@/db/postgres.schema";
 import { throwUnauthorizedError } from "@/helpers/errors/throw-errors";
+import type { IJwtPayload } from "@/interfaces";
 import { AuthService } from "@/modules/auth/auth.service";
 import { LoginThrottle } from "@/modules/auth/login-throttle";
 import { users } from "@/modules/user/user.model";
 import { CacheService } from "@/services/cache.service";
 import { EncryptionService } from "@/services/encryption.service";
+import { JwtService } from "@/services/jwt.service";
 import { EmailQueueService } from "@/services/queues/email.queue.service";
 import { PLATFORM_MESSAGES } from "./platform.message";
 import { recordPlatformAudit } from "./platform-audit.service";
@@ -36,7 +39,31 @@ interface Challenge {
 
 export interface OperatorSession {
 	signedInAt: number;
+	/** @info - Random per sign-in. Operator tokens carry it as `op`, so a dashboard token for the same person never opens /admin. */
+	sid: string;
 }
+
+/** @info - Codes issued per email per window. Past it the answer is a decoy, so the inbox cannot be flooded. */
+const ISSUE_LIMIT = 5;
+/** @info - Wrong-password limit per email across every address. Higher than the per-address one so it is no easy lockout. */
+const EMAIL_LIMIT = 20;
+const ANY_ADDRESS = "*";
+
+const triesKey = (token: string) => `admin:tries:${token}`;
+const issueKey = (email: string) => `admin:issue:${email}`;
+
+/** @info - The `op` claim of a token, or null when it is not an operator token or not valid. */
+export const operatorClaim = (token: string | undefined): string | null => {
+	if (!token) return null;
+	try {
+		const payload = JwtService.getInstance().verifyToken<
+			IJwtPayload & { op?: string }
+		>(token);
+		return typeof payload.op === "string" ? payload.op : null;
+	} catch {
+		return null;
+	}
+};
 
 export class PlatformAuthService {
 	private static instance: PlatformAuthService;
@@ -49,6 +76,8 @@ export class PlatformAuthService {
 	private readonly enc = EncryptionService.getInstance();
 	private readonly auth = AuthService.getInstance();
 	private readonly throttle = new LoginThrottle(this.cache);
+	private readonly emailThrottle = new LoginThrottle(this.cache, EMAIL_LIMIT);
+	private readonly jwt = JwtService.getInstance();
 	/* @info - A real hash to compare against when the account is missing, so a miss costs the same time as a wrong password. */
 	private dummyHash: Promise<string> | null = null;
 	private constructor() {}
@@ -77,6 +106,7 @@ export class PlatformAuthService {
 	) => {
 		const email = input.email.toLowerCase();
 		await this.throttle.assertAllowed(email, meta.ipAddress);
+		await this.emailThrottle.assertAllowed(email, ANY_ADDRESS);
 
 		const found = await this.findOperator(email);
 		const user = found?.user;
@@ -84,7 +114,13 @@ export class PlatformAuthService {
 			this.dummyHash = this.enc.hash(randomBytes(16).toString("hex"));
 		const hash = user?.passwordHash ?? (await this.dummyHash);
 		const passwordOk = await this.enc.compare(input.password, hash);
+		const issued = await this.cache.incrBy(
+			issueKey(email),
+			1,
+			TTL.IN_15_MINUTES,
+		);
 		const ok =
+			issued <= ISSUE_LIMIT &&
 			Boolean(found?.isOperator) &&
 			passwordOk &&
 			!user.deletedAt &&
@@ -94,6 +130,7 @@ export class PlatformAuthService {
 		const challengeToken = this.newToken();
 		if (!ok) {
 			await this.throttle.recordFailure(email, meta.ipAddress);
+			await this.emailThrottle.recordFailure(email, ANY_ADDRESS);
 			await recordPlatformAudit({
 				action: "admin.signin_failed",
 				attemptedEmail: email,
@@ -134,30 +171,38 @@ export class PlatformAuthService {
 		return { challengeToken, expiresInSeconds: CODE_TTL };
 	};
 
-	/** @info - Step two. Five tries, then the challenge is void. */
+	/** @info - Step two. Five tries per challenge, counted atomically so parallel guesses cannot beat the limit. */
 	verify = async (
 		input: { challengeToken: string; code: string },
 		meta: { userAgent?: string; ipAddress?: string; location?: string },
 	) => {
 		const key = challengeKey(input.challengeToken);
+		const tries = await this.cache.incrBy(
+			triesKey(input.challengeToken),
+			1,
+			CODE_TTL,
+		);
+		if (tries > CODE_ATTEMPTS) {
+			await this.cache.delete(key);
+			throwUnauthorizedError(PLATFORM_MESSAGES.INVALID_CODE);
+		}
 		const challenge = await this.cache.get<Challenge>(key);
 		if (!challenge) throwUnauthorizedError(PLATFORM_MESSAGES.CODE_EXPIRED);
 		const c = challenge as Challenge;
 
-		const attempts = c.attempts + 1;
 		const match =
 			c.userId !== null &&
 			c.codeHash !== null &&
 			timingSafeEqual(hashCode(input.code), Buffer.from(c.codeHash, "hex"));
 
 		if (!match) {
-			if (attempts >= CODE_ATTEMPTS) await this.cache.delete(key);
-			else await this.cache.set(key, { ...c, attempts }, CODE_TTL);
+			if (tries >= CODE_ATTEMPTS) await this.cache.delete(key);
 			throwUnauthorizedError(PLATFORM_MESSAGES.INVALID_CODE);
 		}
 
-		/* @info - Single use: gone before the session is minted. */
-		await this.cache.delete(key);
+		/* @info - Single use and atomic: only the request that removes the challenge may sign in. */
+		const taken = await this.cache.take<Challenge>(key);
+		if (!taken) return throwUnauthorizedError(PLATFORM_MESSAGES.CODE_EXPIRED);
 		const [found] = await getDb()
 			.select()
 			.from(users)
@@ -184,9 +229,15 @@ export class PlatformAuthService {
 		const user = found;
 
 		const session = await this.auth.startSession(user as any, meta);
+		const sid = randomBytes(16).toString("hex");
+		const tokens = this.bind(
+			(session as any).accessToken,
+			(session as any).refreshToken,
+			sid,
+		);
 		await this.cache.set(
 			sessionKey(user.id),
-			{ signedInAt: Date.now() } satisfies OperatorSession,
+			{ signedInAt: Date.now(), sid } satisfies OperatorSession,
 			IDLE_TTL,
 		);
 		await this.throttle.reset(user.email.toLowerCase(), meta.ipAddress);
@@ -196,8 +247,7 @@ export class PlatformAuthService {
 			ip: meta.ipAddress,
 		});
 		return {
-			accessToken: (session as any).accessToken,
-			refreshToken: (session as any).refreshToken,
+			...tokens,
 			operator: {
 				id: String(user.id),
 				name: `${user.firstName} ${user.lastName}`.trim(),
@@ -206,16 +256,53 @@ export class PlatformAuthService {
 		};
 	};
 
-	/** @info - Refresh only while the operator session is alive, so the 8 hour cap and the idle limit hold. */
-	refresh = async (userId: number, refreshToken: string) => {
-		const session = await this.cache.get<OperatorSession>(sessionKey(userId));
-		if (!session || Date.now() - session.signedInAt > HARD_CAP_MS) {
-			throwUnauthorizedError(PLATFORM_MESSAGES.SESSION_ENDED);
-		}
-		return this.auth.refresh(refreshToken);
+	/**
+	 * @info - Turns a normal token pair into an operator pair by adding the `op` claim. The refresh
+	 * token keeps its id, so the cache entry that makes it valid is untouched.
+	 */
+	private bind = (_access: string, refreshToken: string, sid: string) => {
+		const {
+			iat: _i,
+			exp: _e,
+			iss: _s,
+			...payload
+		} = this.jwt.verifyToken<
+			IJwtPayload & { iat?: number; exp?: number; iss?: string; op?: string }
+		>(refreshToken);
+		return {
+			accessToken: this.jwt.generateTokenFromPayload(
+				{ authId: payload.authId, op: sid },
+				TTL.IN_30_MINUTES,
+			),
+			refreshToken: this.jwt.generateTokenFromPayload(
+				{ ...payload, op: sid },
+				TTL.IN_7_DAYS,
+			),
+		};
 	};
 
+	/** @info - Refresh only for an operator refresh token, and only while the operator session is alive, so the 8 hour cap and the idle limit hold. */
+	refresh = async (userId: number, refreshToken: string) => {
+		const session = await this.cache.get<OperatorSession>(sessionKey(userId));
+		if (
+			!session ||
+			Date.now() - session.signedInAt > HARD_CAP_MS ||
+			operatorClaim(refreshToken) !== session.sid
+		) {
+			throwUnauthorizedError(PLATFORM_MESSAGES.SESSION_ENDED);
+		}
+		const next = await this.auth.refresh(refreshToken);
+		return this.bind(
+			next.accessToken,
+			next.refreshToken,
+			(session as OperatorSession).sid,
+		);
+	};
+
+	/** @info - Acts only on an operator session. Another person's dashboard token cannot end it or write a sign-out line. */
 	logout = async (userId: number, refreshToken: string, ip?: string) => {
+		const session = await this.cache.get<OperatorSession>(sessionKey(userId));
+		if (!session || operatorClaim(refreshToken) !== session.sid) return;
 		await this.auth.logout(refreshToken);
 		await this.cache.delete(sessionKey(userId));
 		await recordPlatformAudit({

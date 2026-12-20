@@ -51,7 +51,9 @@ export class PlatformOperatorsService {
 			.from(users)
 			.where(and(eq(users.email, email.toLowerCase()), isNull(users.deletedAt)))
 			.limit(1);
-		if (!user) return throwNotFoundError(PLATFORM_MESSAGES.NO_ACCOUNT);
+		/* @info - A mistyped address must not hand the role to an unverified or suspended account. Same answer as "no account". */
+		if (!user || !(user as any).emailVerified || (user as any).suspendedAt)
+			return throwNotFoundError(PLATFORM_MESSAGES.NO_ACCOUNT);
 		const inserted = await getDb()
 			.insert(user_roles)
 			.values({ userId: user.id, role: "admin" } as any)

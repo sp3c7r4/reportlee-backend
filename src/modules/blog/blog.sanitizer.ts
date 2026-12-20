@@ -4,8 +4,29 @@ import { config } from "@/config";
 export const MAX_BODY = 200_000;
 const SAFE_HREF = /^(https?:|mailto:)/i;
 
-/** @info - Images may only come from the app's own CDN, so a post cannot hotlink a tracker. */
-const cdnPrefix = () => config.cdn.url;
+/**
+ * @info - Images may only come from the app's own CDN, so a post cannot hotlink a tracker. Compared as
+ * a parsed origin plus a path prefix, never as a string prefix: `https://cdn.x.com.evil.com/a.png` is not
+ * under `https://cdn.x.com`. With no CDN configured every image is dropped (fail closed).
+ */
+export const isCdnImage = (src: string, cdn: string = config.cdn.url) => {
+	if (!cdn) return false;
+	try {
+		const base = new URL(cdn);
+		const url = new URL(src);
+		const root = base.pathname.endsWith("/")
+			? base.pathname
+			: `${base.pathname}/`;
+		return (
+			(url.protocol === "https:" || url.protocol === "http:") &&
+			url.origin === base.origin &&
+			url.pathname.startsWith(root) &&
+			!url.pathname.split("/").includes("..")
+		);
+	} catch {
+		return false;
+	}
+};
 
 /**
  * @info - Allow-list sanitiser for blog bodies (blog-cms D2). Same shape as the report one, plus
@@ -48,7 +69,7 @@ const options = (): sanitizeHtml.IOptions => ({
 	disallowedTagsMode: "discard",
 	nonTextTags: ["script", "style", "textarea", "option"],
 	exclusiveFilter: (frame) =>
-		frame.tag === "img" && !(frame.attribs.src ?? "").startsWith(cdnPrefix()),
+		frame.tag === "img" && !isCdnImage(frame.attribs.src ?? ""),
 	transformTags: {
 		a: (tagName, attribs) => ({
 			tagName,

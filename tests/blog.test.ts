@@ -4,10 +4,10 @@ import { sql } from "drizzle-orm";
 import type { Hono } from "hono";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb } from "@/db/postgres.db";
-import { CacheService } from "@/services/cache.service";
+import { isCdnImage } from "@/modules/blog/blog.sanitizer";
 import { StorageService } from "@/services/storage.service";
 import { buildApp, call } from "./helpers/app";
-import { sessionFor } from "./helpers/auth";
+import { operatorSessionFor, sessionFor } from "./helpers/auth";
 import { resetTestDb, setupTestDb } from "./helpers/db";
 import { createUser } from "./helpers/factories";
 
@@ -50,12 +50,7 @@ describe("blog", () => {
 		await resetTestDb();
 		await q("delete from blog_posts");
 		const user = await createUser({ platformAdmin: true });
-		op = await sessionFor(user.id);
-		await CacheService.getInstance().set(
-			`admin:sess:${user.id}`,
-			{ signedInAt: Date.now() },
-			1800,
-		);
+		op = await operatorSessionFor(user.id);
 		vi.restoreAllMocks();
 	});
 
@@ -309,10 +304,63 @@ describe("blog", () => {
 		expect(new Set(slugs).size).toBe(3);
 	});
 
-	it("limits public reads to 120 a minute per address (AC12)", async () => {
-		let last = 0;
-		for (let i = 0; i < 130 && last !== 429; i++)
-			last = (await pub("/tags")).status;
-		expect(last).toBe(429);
+	it("limits public reads to 120 a minute per address, and one address does not use up another's (AC12)", async () => {
+		const from = (ip: string) =>
+			call(app, "GET", "/blog/tags", { headers: { "X-Forwarded-For": ip } });
+		for (let i = 1; i <= 120; i++)
+			expect((await from("203.0.113.1")).status, `read ${i}`).toBe(200);
+		expect((await from("203.0.113.1")).status).toBe(429);
+		expect((await from("203.0.113.2")).status).toBe(200);
+	});
+
+	it("caches only good answers", async () => {
+		const ok = await app.request("/api/v1/blog/tags");
+		expect(ok.headers.get("cache-control")).toContain("max-age=60");
+		const missing = await app.request("/api/v1/blog/posts/not-here");
+		expect(missing.status).toBe(404);
+		expect(missing.headers.get("cache-control") ?? "").not.toContain("public");
+	});
+
+	it("takes images only from the CDN origin, and none when no CDN is set", () => {
+		const cdn = "https://cdn.example.com/media/";
+		expect(isCdnImage("https://cdn.example.com/media/a.png", cdn)).toBe(true);
+		expect(
+			isCdnImage("https://cdn.example.com.evil.com/media/a.png", cdn),
+		).toBe(false);
+		expect(isCdnImage("https://cdn.example.com/other/a.png", cdn)).toBe(false);
+		expect(isCdnImage("https://cdn.example.com/media/../secret.png", cdn)).toBe(
+			false,
+		);
+		expect(isCdnImage("https://evil.com/x.png", cdn)).toBe(false);
+		expect(isCdnImage("javascript:alert(1)", cdn)).toBe(false);
+		expect(isCdnImage("https://anything.com/x.png", "")).toBe(false);
+		/* @info - No trailing slash in the setting must not open the look-alike host. */
+		expect(
+			isCdnImage(
+				"https://cdn.example.com.evil.com/a.png",
+				"https://cdn.example.com",
+			),
+		).toBe(false);
+	});
+
+	it("refuses a cover key that climbs out of the post's folder", async () => {
+		const made = await adm("POST", "/posts", { title: "Cover keys" });
+		for (const coverKey of [
+			`reportlee/blog/${made.data.id}/../../users/x.png`,
+			`reportlee/blog/${made.data.id}/a/b.png`,
+			`reportlee/blog/${made.data.id}/a.svg`,
+			`reportlee/blog/9${made.data.id}/a.png`,
+		]) {
+			const res = await adm("PATCH", `/posts/${made.data.id}`, {
+				version: made.data.version,
+				coverKey,
+			});
+			expect(res.status, coverKey).toBe(400);
+		}
+		const good = await adm("PATCH", `/posts/${made.data.id}`, {
+			version: made.data.version,
+			coverKey: `reportlee/blog/${made.data.id}/abc_DEF-123-1700000000000.png`,
+		});
+		expect(good.status).toBe(200);
 	});
 });
