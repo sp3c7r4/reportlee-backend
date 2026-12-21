@@ -30,7 +30,7 @@ export const EXPORT_MESSAGES = {
 export type ExportState = {
 	id: string;
 	workspaceId: number;
-	kind: "reports" | "audit";
+	kind: "reports" | "audit" | "attendance";
 	format: "csv" | "json";
 	from: string;
 	to: string;

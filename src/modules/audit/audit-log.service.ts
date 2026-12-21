@@ -23,7 +23,8 @@ export type AuditAction =
 	| "task.moved"
 	| "task.deleted"
 	| "export.requested"
-	| "export.downloaded";
+	| "export.downloaded"
+	| "attendance.photo_viewed";
 
 export class AuditLogService {
 	private static instance: AuditLogService;

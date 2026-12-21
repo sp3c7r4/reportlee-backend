@@ -1,5 +1,6 @@
 import { and, asc, eq, gt, gte, isNotNull, isNull, lt } from "drizzle-orm";
 import { getReader } from "@/db/postgres.db";
+import { attendanceRecords } from "@/modules/attendance/attendance.model";
 import { audit_logs } from "@/modules/audit/audit-log.model";
 import { memberships } from "@/modules/membership/membership.model";
 import { reports } from "@/modules/report/report.model";
@@ -32,6 +33,18 @@ const REPORT_COLUMNS = [
 	"Challenges",
 	"Plans",
 	"Tasks",
+] as const;
+const ATTENDANCE_COLUMNS = [
+	"Space",
+	"Person",
+	"Check in",
+	"Check out",
+	"Minutes",
+	"Flags",
+	"In latitude",
+	"In longitude",
+	"Out latitude",
+	"Out longitude",
 ] as const;
 const AUDIT_COLUMNS = ["Time", "Person", "Action", "Summary"] as const;
 
@@ -145,18 +158,78 @@ const auditRows = (workspaceId: number, from: string, to: string) => {
 };
 
 /** @info - The audit summary holds ids and key names only (D14), so nothing secret can reach the file. */
+/** @info - Photo keys are never exported (spec: no photo links in the file). */
+const attendanceRows = (workspaceId: number, from: string, to: string) => {
+	const { start, end } = range(from, to);
+	return collect(async (after) => {
+		const rows = await getReader()
+			.select({
+				r: attendanceRecords,
+				space: spaces.name,
+				first: users.firstName,
+				last: users.lastName,
+			})
+			.from(attendanceRecords)
+			.innerJoin(spaces, eq(spaces.id, attendanceRecords.spaceId))
+			.innerJoin(
+				memberships,
+				eq(memberships.id, attendanceRecords.membershipId),
+			)
+			.innerJoin(users, eq(users.id, memberships.userId))
+			.where(
+				and(
+					eq(attendanceRecords.workspaceId, workspaceId),
+					gte(attendanceRecords.checkInAt, start),
+					lt(attendanceRecords.checkInAt, end),
+					gt(attendanceRecords.id, after),
+				),
+			)
+			.orderBy(asc(attendanceRecords.id))
+			.limit(PAGE);
+		const n = (v: number | null) => (v === null ? "" : String(v));
+		return rows.map(({ r, space, first, last }) => ({
+			id: r.id,
+			row: [
+				space,
+				person(first, last),
+				r.checkInAt.toISOString(),
+				r.checkOutAt?.toISOString() ?? "",
+				r.checkOutAt
+					? String(
+							Math.round(
+								(r.checkOutAt.getTime() - r.checkInAt.getTime()) / 60_000,
+							),
+						)
+					: "",
+				r.flags.join("; "),
+				n(r.checkInLat),
+				n(r.checkInLng),
+				n(r.checkOutLat),
+				n(r.checkOutLng),
+			],
+		}));
+	});
+};
+
 export const buildExport = async (a: {
-	kind: "reports" | "audit";
+	kind: "reports" | "audit" | "attendance";
 	format: "csv" | "json";
 	workspaceId: number;
 	from: string;
 	to: string;
 }): Promise<Built> => {
-	const columns = a.kind === "reports" ? REPORT_COLUMNS : AUDIT_COLUMNS;
+	const columns =
+		a.kind === "reports"
+			? REPORT_COLUMNS
+			: a.kind === "attendance"
+				? ATTENDANCE_COLUMNS
+				: AUDIT_COLUMNS;
 	const rows =
 		a.kind === "reports"
 			? await reportRows(a.workspaceId, a.from, a.to)
-			: await auditRows(a.workspaceId, a.from, a.to);
+			: a.kind === "attendance"
+				? await attendanceRows(a.workspaceId, a.from, a.to)
+				: await auditRows(a.workspaceId, a.from, a.to);
 	const body =
 		a.format === "csv"
 			? toCsv(columns, rows)

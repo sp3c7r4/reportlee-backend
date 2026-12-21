@@ -8,7 +8,10 @@ const day = z
 export const exportBodySchema = z
 	.object({
 		kind: z
-			.enum(["reports", "audit"], "Choose Reports or Audit.")
+			.enum(
+				["reports", "audit", "attendance"],
+				"Choose Reports, Audit or Attendance.",
+			)
 			.default("reports"),
 		format: z.enum(["csv", "json"], "Choose CSV or JSON."),
 		from: day,
