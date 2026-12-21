@@ -1,27 +1,29 @@
-import { createDeepSeek } from "@ai-sdk/deepseek";
 import { generateText, streamText } from "ai";
-import { config } from "@/config";
 import { eq } from "drizzle-orm";
-import { workspaces } from "@/modules/workspace/workspace.model";
+import { config } from "@/config";
 import { getReader } from "@/db/postgres.db";
-import { CacheService } from "@/services/cache.service";
-import { type Caller } from "@/modules/membership/membership.service";
-import { findPeriodById } from "@/modules/schedule/schedule.repository";
-import {
-	htmlToText,
-	sanitizeReportHtml,
-} from "@/modules/report/report-sanitizer";
+import { listRoster } from "@/modules/membership/membership.repository";
+import type { Caller } from "@/modules/membership/membership.service";
 import {
 	findLiveFor,
 	listForReview,
 	listOwn,
 } from "@/modules/report/report.repository";
-import { listRoster } from "@/modules/membership/membership.repository";
+import {
+	htmlToText,
+	sanitizeReportHtml,
+} from "@/modules/report/report-sanitizer";
 import { resolveOrNotFound } from "@/modules/report/scope";
+import { findPeriodById } from "@/modules/schedule/schedule.repository";
+import { workspaces } from "@/modules/workspace/workspace.model";
+import { CacheService } from "@/services/cache.service";
+import { logger } from "@/utils";
+import { AiProviderService } from "./ai-provider.service";
 import { ASSISTANT_MESSAGES, SYSTEM_RULES } from "./assistant.message";
 import type { AskBody, DraftBody } from "./assistant.schema";
 
-const MODEL = "deepseek-chat";
+/** @info - A slow provider is cut here, and a failure is never retried (cloudflare-ai-provider AC4, AC7). */
+const CALL_TIMEOUT_MS = 30_000;
 const MAX_OUTPUT_TOKENS = 600;
 const PER_HOUR = 20;
 const WINDOW_SECONDS = 60 * 60;
@@ -70,18 +72,20 @@ export class AssistantService {
 		return used <= PER_HOUR;
 	};
 
-	/** @info - D4. One provider, built per call, so a changed key needs no restart. */
+	/** @info - D4. The provider comes from AiProviderService, built per call, so a changed key needs no restart. */
 	private ask = async (system: string, prompt: string) => {
-		const key = config.assistant.deepseekApiKey;
-		if (!key) return null;
-		const deepseek = createDeepSeek({ apiKey: key });
-		return generateText({
-			model: deepseek(MODEL),
+		const picked = AiProviderService.getInstance().model();
+		if (!picked) return null;
+		const result = await generateText({
+			model: picked.model,
 			system,
 			prompt,
 			maxOutputTokens: MAX_OUTPUT_TOKENS,
 			temperature: 0.3,
+			maxRetries: 0,
+			abortSignal: AbortSignal.timeout(CALL_TIMEOUT_MS),
 		});
+		return { text: result.text, label: picked.label };
 	};
 
 	/**
@@ -112,7 +116,7 @@ export class AssistantService {
 		if (!(await this.entitled(caller.workspaceId))) {
 			return failure(403, ASSISTANT_MESSAGES.PLAN);
 		}
-		if (!config.assistant.deepseekApiKey) {
+		if (!AiProviderService.getInstance().isConfigured()) {
 			return failure(503, ASSISTANT_MESSAGES.NOT_CONFIGURED);
 		}
 		const period = await findPeriodById(getReader(), Number(body.periodId));
@@ -120,11 +124,7 @@ export class AssistantService {
 			return failure(404, ASSISTANT_MESSAGES.GENERIC);
 		}
 
-		const own = await findLiveFor(
-			getReader(),
-			period.id,
-			caller.membershipId,
-		);
+		const own = await findLiveFor(getReader(), period.id, caller.membershipId);
 		if (!(await this.withinBudget(caller.membershipId))) {
 			return failure(429, ASSISTANT_MESSAGES.BUSY);
 		}
@@ -152,10 +152,14 @@ export class AssistantService {
 			return {
 				ok: true,
 				text: String(result.text ?? "").trim(),
-				model: MODEL,
+				model: result.label,
 				sources: [],
 			};
-		} catch {
+		} catch (error) {
+			/* @info - Status and name only: a prompt, a key or an account id never reaches a log. */
+			logger.warn(
+				`[Assistant] provider call failed: ${(error as { name?: string }).name ?? "Error"} ${(error as { statusCode?: number }).statusCode ?? ""}`.trim(),
+			);
 			return failure(503, ASSISTANT_MESSAGES.UNAVAILABLE);
 		}
 	}
@@ -176,7 +180,9 @@ export class AssistantService {
 			offset: 0,
 		});
 		const roster = await listRoster(db, caller.workspaceId, false);
-		const submitted = new Set(rows.map((row) => String(row.authorMembershipId)));
+		const submitted = new Set(
+			rows.map((row) => String(row.authorMembershipId)),
+		);
 		const names = (ids: string[]) => ids.join(", ");
 
 		const submittedNames = rows.map((row) => {
@@ -191,7 +197,8 @@ export class AssistantService {
 			.filter((member) => !submitted.has(String(member.membership.id)))
 			.filter(
 				(member) =>
-					caller.role !== "head" || member.membership.spaceId === caller.spaceId,
+					caller.role !== "head" ||
+					member.membership.spaceId === caller.spaceId,
 			)
 			.map((member) => `${member.firstName} ${member.lastName}`);
 
@@ -215,7 +222,7 @@ export class AssistantService {
 		if (!(await this.entitled(caller.workspaceId))) {
 			return failure(403, ASSISTANT_MESSAGES.PLAN);
 		}
-		if (!config.assistant.deepseekApiKey) {
+		if (!AiProviderService.getInstance().isConfigured()) {
 			return failure(503, ASSISTANT_MESSAGES.NOT_CONFIGURED);
 		}
 		if (!(await this.withinBudget(caller.membershipId))) {
@@ -223,8 +230,7 @@ export class AssistantService {
 		}
 
 		const own = await listOwn(getReader(), caller.membershipId, {
-			periodId:
-				body.periodId === undefined ? undefined : Number(body.periodId),
+			periodId: body.periodId === undefined ? undefined : Number(body.periodId),
 			drafts: false,
 			limit: 10,
 			offset: 0,
@@ -247,22 +253,26 @@ export class AssistantService {
 
 		const prompt = [
 			`Question: ${body.question}`,
-			workspace ? `What this person may review:
-${workspace}` : "",
+			workspace
+				? `What this person may review:
+${workspace}`
+				: "",
 			mine ? `Their own Reports:\n${mine}` : "",
 			"Answer only from the material above, in two or three sentences.",
 		]
 			.filter(Boolean)
 			.join("\n\n");
 
-		const key = config.assistant.deepseekApiKey;
-		const deepseek = createDeepSeek({ apiKey: key });
+		const picked = AiProviderService.getInstance().model();
+		if (!picked) return failure(503, ASSISTANT_MESSAGES.NOT_CONFIGURED);
 		const result = streamText({
-			model: deepseek(MODEL),
+			model: picked.model,
 			system: SYSTEM_RULES,
 			prompt,
 			maxOutputTokens: MAX_OUTPUT_TOKENS,
 			temperature: 0.3,
+			maxRetries: 0,
+			abortSignal: AbortSignal.timeout(CALL_TIMEOUT_MS),
 		});
 		return { ok: true, text: result.textStream };
 	};
@@ -276,13 +286,12 @@ ${workspace}` : "",
 		if (!(await this.entitled(caller.workspaceId))) {
 			return failure(403, ASSISTANT_MESSAGES.PLAN);
 		}
-		if (!config.assistant.deepseekApiKey) {
+		if (!AiProviderService.getInstance().isConfigured()) {
 			return failure(503, ASSISTANT_MESSAGES.NOT_CONFIGURED);
 		}
 
 		const rows = await listOwn(getReader(), caller.membershipId, {
-			periodId:
-				body.periodId === undefined ? undefined : Number(body.periodId),
+			periodId: body.periodId === undefined ? undefined : Number(body.periodId),
 			drafts: false,
 			limit: CONTEXT_ROWS,
 			offset: 0,
@@ -322,7 +331,7 @@ ${workspace}` : "",
 			return {
 				ok: true,
 				text: "You have not submitted a Report in this Workspace yet, and you do not review anyone else's. Ask me to help you write one.",
-				model: MODEL,
+				model: AiProviderService.getInstance().modelName(),
 				sources: [],
 			};
 		}
@@ -342,10 +351,14 @@ ${workspace}` : "",
 			return {
 				ok: true,
 				text: String(result.text ?? "").trim(),
-				model: MODEL,
+				model: result.label,
 				sources: used,
 			};
-		} catch {
+		} catch (error) {
+			/* @info - Status and name only: a prompt, a key or an account id never reaches a log. */
+			logger.warn(
+				`[Assistant] provider call failed: ${(error as { name?: string }).name ?? "Error"} ${(error as { statusCode?: number }).statusCode ?? ""}`.trim(),
+			);
 			return failure(503, ASSISTANT_MESSAGES.UNAVAILABLE);
 		}
 	}

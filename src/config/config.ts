@@ -29,6 +29,12 @@ export const config = {
 
 	assistant: {
 		deepseekApiKey: env.DEEPSEEK_API_KEY,
+		provider: env.AI_PROVIDER,
+		cloudflare: {
+			accountId: env.CLOUDFLARE_ACCOUNT_ID,
+			apiToken: env.CLOUDFLARE_API_TOKEN,
+			model: env.AI_CF_MODEL,
+		},
 	},
 
 	mail: {
@@ -50,7 +56,10 @@ export const config = {
 		s3Bucket: env.AWS_S3_BUCKET,
 		s3Endpoint: env.AWS_S3_ENDPOINT,
 		/* @info - Normalised to "" or "folder/", so callers just concatenate. */
-		s3KeyPrefix: env.AWS_S3_KEY_PREFIX.replace(/^\/+|\/+$/g, "").replace(/(.+)/, "$1/"),
+		s3KeyPrefix: env.AWS_S3_KEY_PREFIX.replace(/^\/+|\/+$/g, "").replace(
+			/(.+)/,
+			"$1/",
+		),
 		resend: {
 			apiKey: env.RESEND_API_KEY ?? "",
 			domain: env.RESEND_DOMAIN ?? env.MAIL_DOMAIN,

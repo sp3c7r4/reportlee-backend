@@ -95,6 +95,15 @@ export const EnvSchema = z
 		/* @info - The Assistant. Empty is a state, not a boot failure: an installation
 		 * without a key answers 503 and the screen says so. */
 		DEEPSEEK_API_KEY: z.string().default(""),
+		/* @info - Which provider answers AI requests. deepseek stays the default: moving to cloudflare is a
+		 * provider switch the owner approves. A wrong value stops the boot, not the first request. */
+		AI_PROVIDER: z.enum(["deepseek", "cloudflare"]).default("deepseek"),
+		/* @info - Cloudflare Workers AI, from outside a Worker. Empty is a state: the assistant answers
+		 * "not configured" and nothing is sent anywhere else. The default is a plain instruct model; a
+		 * reasoning model spends its output tokens thinking and can return no text. */
+		CLOUDFLARE_ACCOUNT_ID: z.string().default(""),
+		CLOUDFLARE_API_TOKEN: z.string().default(""),
+		AI_CF_MODEL: z.string().default("@cf/meta/llama-3.1-8b-instruct"),
 
 		AWS_S3_BUCKET: z.string(),
 		AWS_S3_ENDPOINT: z.string().optional(),
@@ -117,6 +126,13 @@ export const EnvSchema = z
 					});
 				}
 			}
+		}
+		if (value.AI_PROVIDER === "cloudflare" && value.AI_CF_MODEL.trim() === "") {
+			ctx.addIssue({
+				code: "custom",
+				path: ["AI_CF_MODEL"],
+				message: "must name a Workers AI model when AI_PROVIDER is cloudflare",
+			});
 		}
 		if (value.MAIL_PROVIDER !== "smtp") return;
 		for (const name of [
