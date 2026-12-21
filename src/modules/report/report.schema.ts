@@ -20,7 +20,7 @@ const kpiRow = z.looseObject({
 });
 const attachment = z.looseObject({
 	name: z.string().min(1).max(255),
-	size: z.number().int().min(0).max(10485760),
+	size: z.number().int().min(0).max(104857600),
 	type: z.string().max(100),
 	key: z.string().max(300).optional(),
 });
@@ -86,7 +86,7 @@ export type EditBody = ContentBody;
 export const presignBodySchema = z.object({
 	filename: z.string("Enter a file name.").min(1).max(255),
 	contentType: z.string().min(1).max(100),
-	size: z.number().int().min(0).max(10485760, "Files can be 10 MB at most."),
+	size: z.number().int().min(0).max(104857600, "Videos can be 100 MB at most."),
 });
 export const downloadQuerySchema = z.object({
 	key: z.string().min(1).max(300),

@@ -144,6 +144,18 @@ export class StorageService {
 		return this.client.send(command);
 	};
 
+	/** @info - The first bytes of an object, for reading photo metadata without pulling the whole file. */
+	getRange = async (key: string, bytes: number): Promise<Uint8Array> => {
+		const res = await this.client.send(
+			new GetObjectCommand({
+				Bucket: this.bucket,
+				Key: this.k(key),
+				Range: `bytes=0-${bytes - 1}`,
+			}),
+		);
+		return (await res.Body?.transformToByteArray()) ?? new Uint8Array();
+	};
+
 	/**
 	 * @info - Deletes one object. The bucket defaults to the media bucket every other path
 	 * uses; recordings live in their own bucket (and have their own 90-day lifecycle), so the

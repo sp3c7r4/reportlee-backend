@@ -2,6 +2,7 @@ import { getDb, getReader, type Tx } from "@/db/postgres.db";
 import { CodedConflictError, FieldError } from "@/errors";
 import { AuditLogService } from "@/modules/audit/audit-log.service";
 import { reportComments } from "@/modules/comment/comment.model";
+import { queueMediaMeta } from "@/modules/media/media-meta.service";
 import type { Caller } from "@/modules/membership/membership.service";
 import {
 	notifyMembership,
@@ -14,8 +15,9 @@ import { snapshotTasksFor } from "@/modules/task/task.snapshot";
 import { StorageService } from "@/services/storage.service";
 import {
 	ATTACHMENT_EXTENSIONS,
-	ATTACHMENT_MAX_BYTES,
 	extensionOf,
+	kindOfFile,
+	maxBytesFor,
 	ownedKey,
 	reportFileKey,
 } from "./report.attachments";
@@ -136,7 +138,13 @@ const contentUpdate = (
 			name: a.name,
 			size: a.size,
 			type: a.type,
+			kind: kindOfFile(a.name),
 			...(a.key && { key: ownedKey(userId, a.key) }),
+			/* @info - Keep what the media job found; the client's copy is never trusted. */
+			...(a.key &&
+				report.attachments.find((o) => o.key === a.key)?.meta && {
+					meta: report.attachments.find((o) => o.key === a.key)?.meta,
+				}),
 		})),
 	}),
 	...(tags !== undefined && { taggedMembershipIds: tags }),
@@ -216,7 +224,7 @@ export class ReportService {
 	) => {
 		if (!ATTACHMENT_EXTENSIONS.has(extensionOf(file.filename)))
 			throw new FieldError({ file: REPORT_MESSAGES.ATTACHMENT_TYPE });
-		if (file.size > ATTACHMENT_MAX_BYTES)
+		if (file.size > maxBytesFor(file.filename))
 			throw new FieldError({ file: REPORT_MESSAGES.ATTACHMENT_TOO_BIG });
 		const signed =
 			await StorageService.getInstance().generatePresignedUploadUrl({
@@ -362,6 +370,8 @@ export class ReportService {
 				},
 			});
 		}
+		/* @info - After commit: a queue outage must never undo a submit. The job only adds hints. */
+		queueMediaMeta(dto.id, dto.attachments).catch(() => undefined);
 		return dto;
 	};
 
@@ -435,8 +445,13 @@ export class ReportService {
 	};
 
 	/** @info - E10 (R3). Each edit stores the previous content, returns to pending and clears the window (A1). */
-	edit = async (userId: number, reportId: number, body: EditBody, now: Date) =>
-		getDb().transaction(async (tx) => {
+	edit = async (
+		userId: number,
+		reportId: number,
+		body: EditBody,
+		now: Date,
+	) => {
+		const dto = await getDb().transaction(async (tx) => {
 			const { report, caller } = await this.access.assertEdit(
 				tx,
 				userId,
@@ -464,6 +479,11 @@ export class ReportService {
 			});
 			return this.one(tx, row);
 		});
+		/* @info - A photo added inside the edit window is read too; files already read are skipped by job id. */
+		if (body.attachments)
+			queueMediaMeta(dto.id, dto.attachments).catch(() => undefined);
+		return dto;
+	};
 
 	/** @info - E11. Soft delete frees the period for a new draft (D11). */
 	remove = async (userId: number, reportId: number, now: Date) =>

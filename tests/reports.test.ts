@@ -146,6 +146,7 @@ describe("reports", () => {
 						name: "notes.pdf",
 						size: 1200,
 						type: "application/pdf",
+						kind: "document",
 						uploaded: false,
 					},
 				],

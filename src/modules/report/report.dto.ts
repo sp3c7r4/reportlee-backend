@@ -1,4 +1,5 @@
 import type { ReportTaskSnapshot } from "@/modules/task/task.types";
+import { kindOfFile } from "./report.attachments";
 import type {
 	ReportAttachment,
 	ReportContentSnapshot,
@@ -56,6 +57,8 @@ const attachmentsDto = (list: ReportAttachment[]) =>
 		name: a.name,
 		size: a.size,
 		type: a.type,
+		kind: a.kind ?? kindOfFile(a.name),
+		...(a.meta && { meta: a.meta }),
 		...(a.key && { key: a.key }),
 		uploaded: Boolean(a.key),
 	}));

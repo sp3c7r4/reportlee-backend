@@ -2,6 +2,9 @@ import { FieldError } from "@/errors";
 import { generateMediaKey } from "@/helpers/id-generators";
 import { REPORT_MESSAGES } from "./report.message";
 
+export const extensionOf = (filename: string) =>
+	(filename.split(".").pop() ?? "").toLowerCase();
+
 export const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
 const FOLDER = "report-files";
 
@@ -19,10 +22,27 @@ export const ATTACHMENT_EXTENSIONS = new Set([
 	"xlsx",
 	"csv",
 	"txt",
+	"mp4",
+	"webm",
+	"mov",
 ]);
+const VIDEO_EXTENSIONS = new Set(["mp4", "webm", "mov"]);
+const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp", "gif"]);
+export const VIDEO_MAX_BYTES = 100 * 1024 * 1024;
 
-export const extensionOf = (filename: string) =>
-	(filename.split(".").pop() ?? "").toLowerCase();
+export const kindOfFile = (
+	filename: string,
+): "image" | "video" | "document" => {
+	const ext = extensionOf(filename);
+	return VIDEO_EXTENSIONS.has(ext)
+		? "video"
+		: IMAGE_EXTENSIONS.has(ext)
+			? "image"
+			: "document";
+};
+
+export const maxBytesFor = (filename: string) =>
+	kindOfFile(filename) === "video" ? VIDEO_MAX_BYTES : ATTACHMENT_MAX_BYTES;
 
 /** @info - A key under the caller's own folder, so one person cannot attach another's file. */
 export const reportFileKey = (userId: number, filename: string) =>

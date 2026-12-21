@@ -50,6 +50,15 @@ export interface ReportAttachment {
 	type: string;
 	/** @info - Bucket key once the file is uploaded. Absent on older metadata-only rows. */
 	key?: string;
+	/** @info - Derived on the server from the type, never taken from the client. */
+	kind?: "image" | "video" | "document";
+	/** @info - Written by the media-meta job from the file itself. A hint, never proof (field-reports D4). */
+	meta?: AttachmentMeta;
+}
+export interface AttachmentMeta {
+	capturedAt?: string;
+	gps?: { latitude: number; longitude: number };
+	flags: string[];
 }
 export interface ReportLocation {
 	latitude: number;
