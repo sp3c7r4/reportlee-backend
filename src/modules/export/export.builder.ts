@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, gte, isNotNull, isNull, lt } from "drizzle-orm";
+import { and, asc, eq, gt, gte, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { getReader } from "@/db/postgres.db";
 import { attendanceRecords } from "@/modules/attendance/attendance.model";
 import { audit_logs } from "@/modules/audit/audit-log.model";
@@ -7,6 +7,16 @@ import { reports } from "@/modules/report/report.model";
 import { htmlToText } from "@/modules/report/report-sanitizer";
 import { reportingPeriods } from "@/modules/schedule/schedule.model";
 import { spaces } from "@/modules/space/space.model";
+import { poNumber } from "@/modules/stock/stock.common";
+import {
+	deliveryNoteLines,
+	deliveryNotes,
+	materialMovements,
+	materials,
+	purchaseOrderLines,
+	purchaseOrders,
+	suppliers,
+} from "@/modules/stock/stock.model";
 import { users } from "@/modules/user/user.model";
 import { toCsv } from "./export.csv";
 
@@ -211,25 +221,177 @@ const attendanceRows = (workspaceId: number, from: string, to: string) => {
 	});
 };
 
+const ORDER_COLUMNS = [
+	"Number",
+	"Space",
+	"Supplier",
+	"Status",
+	"Requested by",
+	"Approved by",
+	"Created",
+	"Material",
+	"Unit",
+	"Quantity",
+	"Received",
+] as const;
+const DELIVERY_COLUMNS = [
+	"Space",
+	"Supplier",
+	"Reference",
+	"Status",
+	"Order",
+	"Created",
+	"Received at",
+	"Material",
+	"Unit",
+	"Quantity",
+] as const;
+const STOCK_COLUMNS = ["Space", "Material", "Unit", "On hand"] as const;
+
+/* @info - One row per line, so a spreadsheet can total a material. No prices exist to export (materials-and-orders D2). */
+const orderRows = (workspaceId: number, from: string, to: string) => {
+	const { start, end } = range(from, to);
+	return collect(async (after) => {
+		const rows = await getReader()
+			.select({
+				o: purchaseOrders,
+				l: purchaseOrderLines,
+				space: spaces.name,
+				supplier: suppliers.name,
+				material: materials.name,
+				unit: materials.unit,
+			})
+			.from(purchaseOrderLines)
+			.innerJoin(
+				purchaseOrders,
+				eq(purchaseOrders.id, purchaseOrderLines.orderId),
+			)
+			.innerJoin(spaces, eq(spaces.id, purchaseOrders.spaceId))
+			.innerJoin(suppliers, eq(suppliers.id, purchaseOrders.supplierId))
+			.innerJoin(materials, eq(materials.id, purchaseOrderLines.materialId))
+			.where(
+				and(
+					eq(purchaseOrders.workspaceId, workspaceId),
+					gte(purchaseOrders.createdAt, start),
+					lt(purchaseOrders.createdAt, end),
+					gt(purchaseOrderLines.id, after),
+				),
+			)
+			.orderBy(asc(purchaseOrderLines.id))
+			.limit(PAGE);
+		return rows.map((r) => ({
+			id: r.l.id,
+			row: [
+				poNumber(r.o.number),
+				r.space,
+				r.supplier,
+				r.o.status,
+				String(r.o.requestedBy),
+				r.o.approvedBy === null ? "" : String(r.o.approvedBy),
+				r.o.createdAt.toISOString(),
+				r.material,
+				r.unit,
+				r.l.quantity,
+				r.l.received,
+			],
+		}));
+	});
+};
+
+const deliveryRows = (workspaceId: number, from: string, to: string) => {
+	const { start, end } = range(from, to);
+	return collect(async (after) => {
+		const rows = await getReader()
+			.select({
+				n: deliveryNotes,
+				l: deliveryNoteLines,
+				space: spaces.name,
+				supplier: suppliers.name,
+				material: materials.name,
+				unit: materials.unit,
+				orderNumber: purchaseOrders.number,
+			})
+			.from(deliveryNoteLines)
+			.innerJoin(
+				deliveryNotes,
+				eq(deliveryNotes.id, deliveryNoteLines.deliveryNoteId),
+			)
+			.innerJoin(spaces, eq(spaces.id, deliveryNotes.spaceId))
+			.innerJoin(suppliers, eq(suppliers.id, deliveryNotes.supplierId))
+			.innerJoin(materials, eq(materials.id, deliveryNoteLines.materialId))
+			.leftJoin(purchaseOrders, eq(purchaseOrders.id, deliveryNotes.orderId))
+			.where(
+				and(
+					eq(deliveryNotes.workspaceId, workspaceId),
+					gte(deliveryNotes.createdAt, start),
+					lt(deliveryNotes.createdAt, end),
+					gt(deliveryNoteLines.id, after),
+				),
+			)
+			.orderBy(asc(deliveryNoteLines.id))
+			.limit(PAGE);
+		return rows.map((r) => ({
+			id: r.l.id,
+			row: [
+				r.space,
+				r.supplier,
+				r.n.ref ?? "",
+				r.n.status,
+				r.orderNumber === null ? "" : poNumber(r.orderNumber),
+				r.n.createdAt.toISOString(),
+				r.n.receivedAt?.toISOString() ?? "",
+				r.material,
+				r.unit,
+				r.l.quantity,
+			],
+		}));
+	});
+};
+
+/** @info - A snapshot of today: the date range does not apply to stock on hand. */
+const stockRows = async (workspaceId: number) => {
+	const rows = await getReader()
+		.select({
+			space: spaces.name,
+			material: materials.name,
+			unit: materials.unit,
+			onHand: sql<string>`sum(${materialMovements.quantity})::text`,
+		})
+		.from(materialMovements)
+		.innerJoin(spaces, eq(spaces.id, materialMovements.spaceId))
+		.innerJoin(materials, eq(materials.id, materialMovements.materialId))
+		.where(eq(materialMovements.workspaceId, workspaceId))
+		.groupBy(spaces.name, materials.name, materials.unit)
+		.orderBy(spaces.name, materials.name);
+	return rows.map((r) => [r.space, r.material, r.unit, r.onHand ?? "0"]);
+};
+
+const COLUMNS = {
+	reports: REPORT_COLUMNS,
+	attendance: ATTENDANCE_COLUMNS,
+	audit: AUDIT_COLUMNS,
+	orders: ORDER_COLUMNS,
+	deliveries: DELIVERY_COLUMNS,
+	stock: STOCK_COLUMNS,
+} as const;
+const ROWS = {
+	reports: reportRows,
+	attendance: attendanceRows,
+	audit: auditRows,
+	orders: orderRows,
+	deliveries: deliveryRows,
+	stock: (workspaceId: number) => stockRows(workspaceId),
+} as const;
+
 export const buildExport = async (a: {
-	kind: "reports" | "audit" | "attendance";
+	kind: "reports" | "audit" | "attendance" | "orders" | "deliveries" | "stock";
 	format: "csv" | "json";
 	workspaceId: number;
 	from: string;
 	to: string;
 }): Promise<Built> => {
-	const columns =
-		a.kind === "reports"
-			? REPORT_COLUMNS
-			: a.kind === "attendance"
-				? ATTENDANCE_COLUMNS
-				: AUDIT_COLUMNS;
-	const rows =
-		a.kind === "reports"
-			? await reportRows(a.workspaceId, a.from, a.to)
-			: a.kind === "attendance"
-				? await attendanceRows(a.workspaceId, a.from, a.to)
-				: await auditRows(a.workspaceId, a.from, a.to);
+	const columns = COLUMNS[a.kind];
+	const rows = await ROWS[a.kind](a.workspaceId, a.from, a.to);
 	const body =
 		a.format === "csv"
 			? toCsv(columns, rows)

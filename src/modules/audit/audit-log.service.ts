@@ -24,7 +24,25 @@ export type AuditAction =
 	| "task.deleted"
 	| "export.requested"
 	| "export.downloaded"
-	| "attendance.photo_viewed";
+	| "attendance.photo_viewed"
+	| "material.created"
+	| "material.updated"
+	| "material.archived"
+	| "supplier.created"
+	| "supplier.updated"
+	| "stock.used"
+	| "stock.adjusted"
+	| "delivery.created"
+	| "delivery.received"
+	| "delivery.disputed"
+	| "delivery.emailed"
+	| "order.created"
+	| "order.submitted"
+	| "order.approved"
+	| "order.returned"
+	| "order.sent"
+	| "order.cancelled"
+	| "order.emailed";
 
 export class AuditLogService {
 	private static instance: AuditLogService;

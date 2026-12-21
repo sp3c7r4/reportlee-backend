@@ -19,4 +19,5 @@ export enum EmailJobNames {
 	RESET_PASSWORD = "reset-password",
 	VERIFY_OTP = "verify-otp",
 	INVITATION = "invitation",
+	RECORD_SHARE = "record-share",
 }

@@ -17,8 +17,8 @@ import { getDb, getReader } from "@/db/postgres.db";
 import { JobNames } from "@/enums";
 import { CodedForbiddenError } from "@/errors";
 import { CodedRateLimitError } from "@/errors/CodedRateLimit";
-import { isUniqueConstraintError } from "@/helpers/db.helper";
 import { throwNotFoundError } from "@/helpers/errors";
+import { isUniqueViolation } from "@/helpers/pg-error";
 import { AiProviderService } from "@/modules/assistant/ai-provider.service";
 import { memberships } from "@/modules/membership/membership.model";
 import type { Caller } from "@/modules/membership/membership.service";
@@ -250,7 +250,7 @@ export class SummaryService {
 			if (!made) throw new Error("summary insert returned no row");
 			return { id: made.id, created: true };
 		} catch (error) {
-			if (!isUniqueConstraintError(error)) throw error;
+			if (!isUniqueViolation(error)) throw error;
 			const [raced] = await existing();
 			if (!raced) throw error;
 			return { id: raced.id, created: false };
