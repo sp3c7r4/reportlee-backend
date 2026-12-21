@@ -10,6 +10,7 @@ export enum JobNames {
 	BUILD_EXPORT = "build-export-job",
 	READ_MEDIA_META = "read-media-meta-job",
 	BUILD_SUMMARY = "build-summary-job",
+	SUMMARY_TICK = "summary-tick-job",
 }
 
 /** @info - One name per Handlebars template under src/emails. */
