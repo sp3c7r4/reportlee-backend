@@ -111,7 +111,12 @@ export class WorkspaceService {
 
 	update = async (
 		caller: Caller,
-		body: { name?: string; timeZone?: string; locationTagging?: boolean },
+		body: {
+			name?: string;
+			timeZone?: string;
+			locationTagging?: boolean;
+			aiFeatures?: boolean;
+		},
 	) =>
 		getDb().transaction(async (tx) => {
 			/* @info - D26, D31: a zone change must not move a stored period. The period lock comes

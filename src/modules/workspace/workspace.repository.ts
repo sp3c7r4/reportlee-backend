@@ -53,7 +53,7 @@ export const insertWorkspace = async (
 export const updateWorkspace = async (
 	tx: Tx,
 	workspaceId: number,
-	values: Partial<Pick<NewWorkspace, "name" | "timeZone" | "locationTagging">>,
+	values: Partial<Pick<NewWorkspace, "name" | "timeZone" | "locationTagging" | "aiFeatures">>,
 ): Promise<Workspace> => {
 	const [row] = await tx
 		.update(workspaces)

@@ -376,13 +376,13 @@ export class SummaryService {
 		};
 	};
 
-	/** @info - Same plan and switch rule as the Assistant: below Team, or AI off, spends nothing. */
+	/** @info - Same rule as the Assistant: the Admin's AI switch is the only gate, off spends nothing. */
 	private entitled = async (workspaceId: number) => {
 		const [w] = await getReader()
-			.select({ plan: workspaces.plan, ai: workspaces.aiFeatures })
+			.select({ ai: workspaces.aiFeatures })
 			.from(workspaces)
 			.where(eq(workspaces.id, workspaceId));
-		return Boolean(w?.ai && (w.plan === "team" || w.plan === "enterprise"));
+		return Boolean(w?.ai);
 	};
 
 	private prose = async (

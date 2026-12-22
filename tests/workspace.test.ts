@@ -273,6 +273,27 @@ describe("workspaces", () => {
 			expect(res.status).toBe(404);
 		});
 
+		it("lets an Admin switch AI on and off, and a Head cannot", async () => {
+			const t = await createTeam();
+			const url = `/workspaces/${t.workspace.id}`;
+			const on = await call(app, "PATCH", url, {
+				headers: await sessionFor(t.admin.id),
+				body: { aiFeatures: true },
+			});
+			expect(on.status).toBe(200);
+			expect(on.data).toMatchObject({ aiFeatures: true });
+			const head = await call(app, "PATCH", url, {
+				headers: await sessionFor(t.headUser.id),
+				body: { aiFeatures: false },
+			});
+			expect(head.status).toBe(403);
+			const off = await call(app, "PATCH", url, {
+				headers: await sessionFor(t.admin.id),
+				body: { aiFeatures: false },
+			});
+			expect(off.data).toMatchObject({ aiFeatures: false });
+		});
+
 		it("lets an Admin change name, time zone and location tagging, and writes an audit row", async () => {
 			const t = await createTeam();
 			const res = await call(app, "PATCH", `/workspaces/${t.workspace.id}`, {
@@ -316,7 +337,6 @@ describe("workspaces", () => {
 			for (const body of [
 				{ slug: "new-slug" },
 				{ plan: "enterprise" },
-				{ aiFeatures: true },
 				{},
 				{ name: "A" },
 				{ timeZone: "Mars/Base" },

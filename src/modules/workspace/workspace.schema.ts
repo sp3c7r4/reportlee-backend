@@ -42,6 +42,7 @@ export const updateWorkspaceSchema = z
 		name: name.optional(),
 		timeZone: timeZone.optional(),
 		locationTagging: z.boolean().optional(),
+		aiFeatures: z.boolean().optional(),
 	})
 	.refine(
 		(v) => Object.keys(v).length > 0,

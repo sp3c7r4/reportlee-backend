@@ -63,8 +63,25 @@ describe("assistant", () => {
 		expect(res.status).toBe(401);
 	});
 
-	it("refuses a Workspace below the Team plan", async () => {
+	it("refuses a Workspace with AI switched off", async () => {
+		const off = await createTeam();
+
+		const res = await post(off.staffUser.id, "/assistant/draft", {
+			workspaceId: String(off.workspace.id),
+			periodId: String(periodId),
+			section: "accomplishments",
+			notes: "anything",
+		});
+
+		expect(res.status).toBe(403);
+	});
+
+	it("lets a Starter Workspace use AI once an Admin switches it on", async () => {
 		const starter = await createTeam();
+		await getDb()
+			.update(workspaces)
+			.set({ aiFeatures: true })
+			.where(eq(workspaces.id, starter.workspace.id));
 
 		const res = await post(starter.staffUser.id, "/assistant/draft", {
 			workspaceId: String(starter.workspace.id),
@@ -73,7 +90,7 @@ describe("assistant", () => {
 			notes: "anything",
 		});
 
-		expect(res.status).toBe(403);
+		expect(res.status).not.toBe(403);
 	});
 
 	it("answers 503 when no key is configured", async () => {

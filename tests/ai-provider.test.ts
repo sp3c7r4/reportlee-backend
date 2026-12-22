@@ -204,17 +204,12 @@ describe("ai provider", () => {
 		expect(created.deepseek).toHaveLength(0);
 	});
 
-	it("builds no client when the plan or the switch says no (AC5)", async () => {
+	it("builds no client when the switch says no (AC5)", async () => {
 		useCloudflare();
 		const spy = vi.spyOn(AiProviderService.getInstance(), "model");
 		await getDb()
 			.update(workspaces)
 			.set({ aiFeatures: false })
-			.where(eq(workspaces.id, team.workspace.id));
-		expect((await draft()).status).toBe(403);
-		await getDb()
-			.update(workspaces)
-			.set({ aiFeatures: true, plan: "starter" })
 			.where(eq(workspaces.id, team.workspace.id));
 		expect((await draft()).status).toBe(403);
 		expect(spy).not.toHaveBeenCalled();
