@@ -402,6 +402,122 @@ describe("materials and orders", () => {
 			expect(actions).toContain(a);
 	});
 
+	it("review fixes: lines-only edits work, duplicate materials are refused, other-Space stock is 403, draft orders cannot be emailed", async () => {
+		const m = await material();
+		const m2 = await material("Sand", "t");
+		const s = await supplier();
+		const o = await order(m, s);
+		const edited = await r(staff(), "PATCH", `/orders/${o.id}`, {
+			lines: [{ materialId: m2, quantity: "3" }],
+		});
+		expect(edited.status).toBe(200);
+		expect(edited.data.lines).toHaveLength(1);
+		expect(edited.data.lines[0].name).toBe("Sand");
+		expect((await r(head(), "PATCH", `/materials/${m}`, {})).status).toBe(200);
+		const d = await delivery(m, s, "2");
+		expect(
+			(
+				await r(staff(), "PATCH", `/deliveries/${d}`, {
+					lines: [{ materialId: m2, quantity: "1" }],
+				})
+			).status,
+		).toBe(200);
+		const dup = await r(staff(), "POST", "/orders", {
+			supplierId: s,
+			lines: [
+				{ materialId: m, quantity: "1" },
+				{ materialId: m, quantity: "2" },
+			],
+		});
+		expect(dup.status).toBe(400);
+		const other = await createSpace(ws(), "Other");
+		expect((await r(staff(), "GET", `/stock?spaceId=${other.id}`)).status).toBe(
+			403,
+		);
+		expect((await r(admin(), "GET", `/stock?spaceId=${other.id}`)).status).toBe(
+			200,
+		);
+		expect(
+			(await r(head(), "POST", `/orders/${o.id}/email`, { to: "supplier" }))
+				.status,
+		).toBe(409);
+		expect(emailJobs).toHaveLength(0);
+	});
+
+	it("tells the caller whether the supplier email was queued, and audits every state change with actor and target", async () => {
+		const m = await material();
+		const s = await supplier();
+		const o = await order(m, s);
+		await r(staff(), "POST", `/orders/${o.id}/submit`);
+		await r(head(), "POST", `/orders/${o.id}/return`, {
+			reason: "Wrong quantity",
+		});
+		await r(staff(), "POST", `/orders/${o.id}/cancel`, {
+			reason: "Not needed",
+		});
+		const o2 = await order(m, s);
+		await r(staff(), "POST", `/orders/${o2.id}/submit`);
+		await r(head(), "POST", `/orders/${o2.id}/approve`);
+		counts.set(
+			`stock:email:${ws()}:${new Date().toISOString().slice(0, 10)}`,
+			50,
+		);
+		const sent = await r(head(), "POST", `/orders/${o2.id}/send`);
+		expect(sent.status).toBe(200);
+		expect(sent.data.emailQueued).toBe(false);
+		expect(sent.data.status).toBe("sent");
+		await r(staff(), "POST", "/stock/use", { materialId: m, quantity: "1" });
+		await r(head(), "POST", "/stock/adjust", {
+			materialId: m,
+			quantity: "2",
+			reason: "Count",
+		});
+		const d = await delivery(m, s);
+		await r(staff(), "POST", `/deliveries/${d}/dispute`, { reason: "Short" });
+		await r(head(), "POST", `/materials/${m}/archive`);
+		const rows = await getDb().select().from(auditLogs);
+		const by = (a: string) => rows.find((x) => x.action === a);
+		expect(by("order.returned")).toMatchObject({
+			actorMembershipId: team.headM.id,
+			target: `order:${o.id}`,
+		});
+		expect(by("order.cancelled")).toMatchObject({
+			actorMembershipId: team.staffM.id,
+			target: `order:${o.id}`,
+		});
+		expect(by("stock.used")).toMatchObject({
+			actorMembershipId: team.staffM.id,
+			target: `material:${m}`,
+		});
+		expect(by("stock.adjusted")).toMatchObject({
+			actorMembershipId: team.headM.id,
+		});
+		expect(by("delivery.disputed")).toMatchObject({ target: `delivery:${d}` });
+		expect(by("material.archived")).toMatchObject({ target: `material:${m}` });
+	});
+
+	it("the 50th email of the day goes and the 51st does not", async () => {
+		const m = await material();
+		const o = await order(m, await supplier());
+		await toSent(o);
+		emailJobs.length = 0;
+		for (const k of counts.keys()) counts.set(k, 48);
+		expect(
+			(await r(head(), "POST", `/orders/${o.id}/email`, { to: "supplier" }))
+				.status,
+		).toBe(202);
+		expect(
+			(await r(head(), "POST", `/orders/${o.id}/email`, { to: "supplier" }))
+				.status,
+		).toBe(202);
+		expect(emailJobs).toHaveLength(2);
+		expect(
+			(await r(head(), "POST", `/orders/${o.id}/email`, { to: "supplier" }))
+				.status,
+		).toBe(429);
+		expect(emailJobs).toHaveLength(2);
+	});
+
 	it("AC14: CSV exports neutralise formula cells and carry no prices", async () => {
 		const m = await material("=SUM(A1)", "bag");
 		const s = await supplier();

@@ -110,7 +110,11 @@ export class CatalogService {
 			return await getDb().transaction(async (tx) => {
 				const [row] = await tx
 					.update(materials)
-					.set(body)
+					.set(
+						Object.keys(body).length > 0
+							? body
+							: { workspaceId: caller.workspaceId },
+					)
 					.where(eq(materials.id, id))
 					.returning();
 				if (!row) throw new Error("material update failed");
@@ -209,7 +213,11 @@ export class CatalogService {
 		return getDb().transaction(async (tx) => {
 			const [row] = await tx
 				.update(suppliers)
-				.set(body)
+				.set(
+					Object.keys(body).length > 0
+						? body
+						: { workspaceId: caller.workspaceId },
+				)
 				.where(eq(suppliers.id, id))
 				.returning();
 			if (!row) throw new Error("supplier update failed");

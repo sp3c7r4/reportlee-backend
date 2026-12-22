@@ -1,9 +1,7 @@
 /** Field media: video attachments, photo metadata flags, and the media-meta job. */
 import "./helpers/auth";
-import { sql } from "drizzle-orm";
 import type { Hono } from "hono";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { getDb } from "@/db/postgres.db";
 
 vi.mock("exifr", () => ({
 	default: {
@@ -111,6 +109,15 @@ describe("field media over HTTP", () => {
 		expect((await presign("site.exe", 10)).status).toBe(400);
 	});
 
+	it("signs the declared length so the bucket enforces it", async () => {
+		await presign("site.mp4", 12345);
+		expect(
+			vi
+				.mocked(StorageService.getInstance().generatePresignedUploadUrl)
+				.mock.calls.at(-1)?.[0],
+		).toMatchObject({ contentLength: 12345 });
+	});
+
 	it("still caps a PDF at 10 MB", async () => {
 		expect((await presign("a.pdf", 20 * 1024 * 1024)).status).toBe(400);
 	});
@@ -195,6 +202,5 @@ describe("field media over HTTP", () => {
 		await runMediaMeta(id, key);
 		const read = await req(team.staffUser.id, "GET", `/reports/${id}`);
 		expect(read.data.attachments[0].meta).toBeUndefined();
-		await getDb().execute(sql`select 1`);
 	});
 });

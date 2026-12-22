@@ -1,11 +1,13 @@
 import type { Context } from "hono";
 import { StatusCodes } from "http-status-codes";
+import { CodedConflictError } from "@/errors";
 import { sendSuccessResponse } from "@/helpers/response";
 import type { Caller } from "@/modules/membership/membership.service";
 import { CatalogService } from "./catalog.service";
 import { DeliveryService } from "./delivery.service";
 import { OrderService } from "./order.service";
 import { emailRecord } from "./share.service";
+import { STOCK_MESSAGES as M } from "./stock.message";
 import type { DeliveryBody, ListQuery, OrderBody } from "./stock.schema";
 
 const quiet = { log: false } as const;
@@ -147,15 +149,15 @@ export const stockController = {
 				body<{ reason: string }>(c).reason,
 			),
 		),
-	emailOrder: async (c: Context) =>
-		ok(
+	emailOrder: async (c: Context) => {
+		const order = await orders.one(caller(c), idOf(c));
+		/* @info - The screen hides Email for a draft or cancelled order; the server enforces it too. */
+		if (!order.actions.includes("email"))
+			throw new CodedConflictError(M.EMAIL_STATE, "EMAIL_STATE");
+		return ok(
 			c,
-			await emailRecord(
-				caller(c),
-				"order",
-				await orders.one(caller(c), idOf(c)),
-				body<{ to: string }>(c).to,
-			),
+			await emailRecord(caller(c), "order", order, body<{ to: string }>(c).to),
 			StatusCodes.ACCEPTED,
-		),
+		);
+	},
 };

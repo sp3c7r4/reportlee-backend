@@ -64,7 +64,8 @@ export class DeliveryService {
 		caller: Caller,
 		body: { contentType: string; size: number },
 	) => {
-		await spaceFor(caller);
+		/* @info - Any member may take a photo; the Space is checked when the note is saved. */
+		await assertWritable(caller.workspaceId);
 		const key = generateMediaKey(
 			"delivery-notes",
 			EXT[body.contentType as keyof typeof EXT],

@@ -86,6 +86,9 @@ const monthLabel = (monthStart: string) =>
 		timeZone: "UTC",
 	});
 
+/* @info - Report text is untrusted. The fence markers are removed from it, so no report can close its own fence early. */
+const defence = (text: string) =>
+	text.replaceAll("<<<", "").replaceAll(">>>", "");
 const plain = (html: string) => htmlToText(sanitizeReportHtml(html)).trim();
 
 export class SummaryService {
@@ -210,7 +213,7 @@ export class SummaryService {
 		input:
 			| { workspaceId: number; spaceId: number | null; periodId: number }
 			| { workspaceId: number; spaceId: number | null; monthStart: string },
-	): Promise<{ id: number; created: boolean }> => {
+	): Promise<{ id: number; created: boolean; pending: boolean }> => {
 		const where =
 			"periodId" in input
 				? and(
@@ -227,14 +230,18 @@ export class SummaryService {
 				: eq(periodSummaries.spaceId, input.spaceId);
 		const existing = () =>
 			getDb()
-				.select({ id: periodSummaries.id })
+				.select({
+					id: periodSummaries.id,
+					generatedAt: periodSummaries.generatedAt,
+				})
 				.from(periodSummaries)
 				.where(
 					and(eq(periodSummaries.workspaceId, input.workspaceId), space, where),
 				)
 				.limit(1);
 		const [had] = await existing();
-		if (had) return { id: had.id, created: false };
+		if (had)
+			return { id: had.id, created: false, pending: had.generatedAt === null };
 		try {
 			const [made] = await getDb()
 				.insert(periodSummaries)
@@ -248,12 +255,12 @@ export class SummaryService {
 				})
 				.returning({ id: periodSummaries.id });
 			if (!made) throw new Error("summary insert returned no row");
-			return { id: made.id, created: true };
+			return { id: made.id, created: true, pending: true };
 		} catch (error) {
 			if (!isUniqueViolation(error)) throw error;
 			const [raced] = await existing();
 			if (!raced) throw error;
-			return { id: raced.id, created: false };
+			return { id: raced.id, created: false, pending: true };
 		}
 	};
 
@@ -387,7 +394,7 @@ export class SummaryService {
 		const fenced = sent
 			.map(
 				(r) =>
-					`<<<REPORT ${r.name}>>>\n${plain(r.accomplishments).slice(0, SECTION_CHARS)}\n<<<END>>>`,
+					`<<<REPORT ${defence(r.name)}>>>\n${defence(plain(r.accomplishments)).slice(0, SECTION_CHARS)}\n<<<END>>>`,
 			)
 			.join("\n");
 		const c = facts.counts;
@@ -421,6 +428,7 @@ export class SummaryService {
 		let status: SummaryRow["status"] = "ready";
 		let body: string | null = null;
 		let aiUsed = false;
+		let keepBody = false;
 		if (
 			(await this.entitled(row.workspaceId)) &&
 			AiProviderService.getInstance().isConfigured()
@@ -438,6 +446,7 @@ export class SummaryService {
 				}
 			} catch (error) {
 				status = "failed";
+				keepBody = true;
 				/* @info - Name and status only: provider text can carry report content. */
 				logger.warn(
 					`Summary ${id} prose failed: ${(error as { name?: string }).name ?? "Error"}`,
@@ -451,8 +460,8 @@ export class SummaryService {
 				counts: facts.counts,
 				missingNames: facts.missingNames,
 				blockers: facts.blockers,
-				body,
-				aiUsed,
+				/* @info - A failed rewrite keeps the last text, so a retry never erases what was readable. */
+				...(keepBody ? {} : { body, aiUsed }),
 				generatedAt: new Date(),
 			})
 			.where(eq(periodSummaries.id, id));
@@ -490,7 +499,8 @@ export class SummaryService {
 					spaceId,
 					periodId: p.id,
 				});
-				if (made.created)
+				/* @info - Also when an earlier tick made the row but lost the queue call: the job id dedupes a double add. */
+				if (made.pending)
 					await queue.add(JobNames.BUILD_SUMMARY, {
 						summaryId: made.id,
 						idempotencyKey: `summary:${p.workspaceId}:${spaceId ?? "all"}:${p.id}`,
@@ -527,7 +537,7 @@ export class SummaryService {
 			);
 		for (const s of scopes) {
 			const made = await this.ensure({ ...s, monthStart });
-			if (made.created)
+			if (made.pending)
 				await SummaryQueueService.getInstance().add(JobNames.BUILD_SUMMARY, {
 					summaryId: made.id,
 					idempotencyKey: `summary:${s.workspaceId}:${s.spaceId ?? "all"}:m:${monthStart}`,

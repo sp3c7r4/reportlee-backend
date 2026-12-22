@@ -230,6 +230,8 @@ export class ReportService {
 			await StorageService.getInstance().generatePresignedUploadUrl({
 				key: reportFileKey(userId, file.filename),
 				contentType: file.contentType,
+				/* @info - Signed, so the bucket refuses a body bigger than the size declared above. */
+				contentLength: file.size,
 			});
 		return { uploadUrl: signed.url, key: signed.key };
 	};

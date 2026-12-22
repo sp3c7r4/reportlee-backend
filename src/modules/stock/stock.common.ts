@@ -60,7 +60,11 @@ export const assertSpaceAccess = (caller: Caller, spaceId: number) => {
 
 /** @info - The Space filter for a list: forced to the caller's own unless they are an Admin. */
 export const listSpace = (caller: Caller, asked?: string): number | null => {
-	if (caller.role !== "admin") return caller.spaceId ?? -1;
+	if (caller.role !== "admin") {
+		if (asked && Number(asked) !== caller.spaceId)
+			throw new CodedForbiddenError(M.OTHER_SPACE, "OTHER_SPACE");
+		return caller.spaceId ?? -1;
+	}
 	return asked ? Number(asked) : null;
 };
 

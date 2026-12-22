@@ -273,6 +273,11 @@ ${workspace}`
 			temperature: 0.3,
 			maxRetries: 0,
 			abortSignal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+			/* @info - The SDK's default prints the error, whose request body holds report text. Name only. */
+			onError: ({ error }) =>
+				logger.warn(
+					`Assistant stream failed: ${(error as { name?: string }).name ?? "Error"}`,
+				),
 		});
 		return { ok: true, text: result.textStream };
 	};

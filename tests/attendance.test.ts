@@ -347,6 +347,12 @@ describe("attendance", () => {
 			);
 			expect(res.status).toBe(200);
 			expect(res.data.expiresInSeconds).toBe(300);
+			/* @info - The number in the body must be the number the signed link really carries. */
+			expect(
+				vi
+					.mocked(StorageService.getInstance().generatePresignedDownloadUrl)
+					.mock.calls.at(-1)?.[0],
+			).toMatchObject({ expiresIn: 300 });
 			expect(
 				await getDb()
 					.select()

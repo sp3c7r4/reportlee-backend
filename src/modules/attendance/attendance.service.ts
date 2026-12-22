@@ -265,7 +265,11 @@ export class AttendanceService {
 				ATTENDANCE_CODES.NOT_REVIEWER,
 			);
 		if (caller.role === "head") {
-			if (spaceId && Number(spaceId) !== caller.spaceId)
+			/* @info - A Head with no Space has nothing to review. A null scope would mean the whole Workspace. */
+			if (
+				caller.spaceId === null ||
+				(spaceId && Number(spaceId) !== caller.spaceId)
+			)
 				throw new CodedForbiddenError(
 					M.NOT_REVIEWER,
 					ATTENDANCE_CODES.NOT_REVIEWER,

@@ -72,8 +72,15 @@ export const runMediaMeta = async (reportId: number, key: string) => {
 		.catch(() => null);
 	const gps = await exifr.gps(Buffer.from(head)).catch(() => undefined);
 	const capturedAt: Date | undefined =
-		tags?.DateTimeOriginal instanceof Date ? tags.DateTimeOriginal : undefined;
-	const found = { capturedAt, gps: gps ?? undefined };
+		tags?.DateTimeOriginal instanceof Date &&
+		!Number.isNaN(tags.DateTimeOriginal.getTime())
+			? tags.DateTimeOriginal
+			: undefined;
+	const goodGps =
+		gps && Number.isFinite(gps.latitude) && Number.isFinite(gps.longitude)
+			? gps
+			: undefined;
+	const found = { capturedAt, gps: goodGps };
 	if (!found.capturedAt && !found.gps) return;
 	await getDb().transaction(async (tx) => {
 		const [row] = await tx
@@ -84,7 +91,7 @@ export const runMediaMeta = async (reportId: number, key: string) => {
 		if (!row?.submittedAt) return;
 		const meta: AttachmentMeta = {
 			...(capturedAt && { capturedAt: capturedAt.toISOString() }),
-			...(gps && { gps }),
+			...(goodGps && { gps: goodGps }),
 			flags: flagsFor(found, {
 				submittedAt: row.submittedAt,
 				location: row.location,

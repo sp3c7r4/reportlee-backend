@@ -214,12 +214,18 @@ export class OrderService {
 			throw new CodedConflictError(M.NOT_DRAFT, "NOT_DRAFT");
 		await checkSupplierAndMaterials(caller, body);
 		await getDb().transaction(async (tx) => {
+			const values = {
+				...(body.supplierId && { supplierId: Number(body.supplierId) }),
+				...(body.note !== undefined && { note: body.note }),
+			};
+			/* @info - A lines-only edit has nothing to set on the order itself; drizzle refuses an empty SET. */
 			const set = await tx
 				.update(purchaseOrders)
-				.set({
-					...(body.supplierId && { supplierId: Number(body.supplierId) }),
-					...(body.note !== undefined && { note: body.note }),
-				})
+				.set(
+					Object.keys(values).length > 0
+						? values
+						: { workspaceId: caller.workspaceId },
+				)
 				.where(
 					and(eq(purchaseOrders.id, id), eq(purchaseOrders.status, "draft")),
 				)
@@ -387,7 +393,10 @@ export class OrderService {
 			sentAt: new Date(),
 		});
 		const dto = await this.one(caller, id);
-		await sendRecordEmail(caller, "order", dto, o.email).catch(() => undefined);
-		return dto;
+		/* @info - The order is already sent. If the daily cap or the queue refuses the email, say so, never pretend. */
+		const emailQueued = await sendRecordEmail(caller, "order", dto, o.email)
+			.then(() => true)
+			.catch(() => false);
+		return { ...dto, emailQueued };
 	};
 }

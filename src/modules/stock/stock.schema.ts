@@ -36,7 +36,15 @@ export const supplierPatchSchema = supplierBodySchema.partial();
 
 /* @info - strictObject: a line with a `unitPrice` or any other key is a 400, and nothing is stored (AC7). */
 const line = z.strictObject({ materialId: idString, quantity });
-const lines = z.array(line, M.LINES).min(1, M.LINES).max(50, M.LINES);
+/* @info - One line per material: two lines for the same material would each be credited by a single delivery line. */
+const lines = z
+	.array(line, M.LINES)
+	.min(1, M.LINES)
+	.max(50, M.LINES)
+	.refine(
+		(rows) => new Set(rows.map((l) => l.materialId)).size === rows.length,
+		M.LINES_DUPLICATE,
+	);
 
 export const useBodySchema = z.strictObject({
 	spaceId,
@@ -55,7 +63,13 @@ export const stockQuerySchema = z.object({ spaceId });
 export const deliveryBodySchema = z.strictObject({
 	spaceId,
 	supplierId: idString,
-	ref: z.string().trim().max(80).optional(),
+	/* @info - No control characters: the reference goes into an email subject. */
+	ref: z
+		.string()
+		.trim()
+		.max(80)
+		.refine((v) => !/[\u0000-\u001f\u007f]/.test(v), M.REF)
+		.optional(),
 	orderId: idString.optional(),
 	lines,
 	photoKeys: z
