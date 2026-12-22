@@ -5,6 +5,8 @@ export const ATTENDANCE_MESSAGES = {
 	PHOTO_TYPE: "Use a JPEG, PNG or WebP photo.",
 	PHOTO_TOO_BIG: "The photo must be 5 MB or smaller.",
 	LAT_INVALID: "The location is not valid.",
+	LOCATION_REQUIRED:
+		"Your location is required. Allow location for this site and try again.",
 	DATE_INVALID: "Choose a date.",
 	RANGE_INVALID: "The end date must not be before the start date.",
 	NO_SPACE: "You need to be in a Space to check in.",

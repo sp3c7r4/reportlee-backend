@@ -64,7 +64,13 @@ export const sendRecordEmail = async (
 			locals: {
 				title,
 				intro: `${w?.name ?? "A Workspace"} shared this ${kind === "order" ? "purchase order" : "delivery note"} with you.`,
-				lines: record.lines,
+				/* @info - "30.000" reads as "30" in an email. */
+				lines: record.lines.map((l) => ({
+					...l,
+					quantity: l.quantity.includes(".")
+						? l.quantity.replace(/\.?0+$/, "")
+						: l.quantity,
+				})),
 				footer:
 					"Quantities only. Reply to the person who sent this for anything else.",
 			},

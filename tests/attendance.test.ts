@@ -116,10 +116,17 @@ describe("attendance", () => {
 			expect(await getDb().select().from(attendanceRecords)).toHaveLength(0);
 		});
 
-		it("flags a missing or weak location and still saves (AC2)", async () => {
-			const none = await checkIn(team.staffUser.id, null);
-			expect(none.status).toBe(201);
-			expect(none.data.flags).toEqual(["no_location"]);
+		it("refuses a check in or out with no location, and flags a weak one but still saves (AC2)", async () => {
+			expect((await checkIn(team.staffUser.id, null)).status).toBe(400);
+			/* @info - Omitted, not null: a default parameter would put a place back. */
+			const omitted = await req(team.staffUser.id, "POST", "/check-in", {
+				photoKey: await photo(team.staffUser.id),
+			});
+			expect(omitted.status).toBe(400);
+			expect(await getDb().select().from(attendanceRecords)).toHaveLength(0);
+			const open = await checkIn(team.staffUser.id);
+			expect(open.status).toBe(201);
+			expect((await checkOut(team.staffUser.id, null)).status).toBe(400);
 			await checkOut(team.staffUser.id);
 			const weak = await checkIn(team.staffUser.id, { ...HERE, accuracy: 250 });
 			expect(weak.data.flags).toEqual(["weak_location"]);
@@ -244,10 +251,10 @@ describe("attendance", () => {
 			expect(row?.checkOutAt).toBeNull();
 		});
 
-		it("keeps the flag of a check-out with no location (AC2)", async () => {
+		it("keeps the weak flag of a check-out with a poor reading (AC2)", async () => {
 			await checkIn(team.staffUser.id);
-			const res = await checkOut(team.staffUser.id, null);
-			expect(res.data.flags).toEqual(["out_no_location"]);
+			const res = await checkOut(team.staffUser.id, { ...HERE, accuracy: 300 });
+			expect(res.data.flags).toEqual(["out_weak_location"]);
 		});
 
 		it("lets a person check in again after checking out", async () => {

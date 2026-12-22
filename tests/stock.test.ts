@@ -279,7 +279,7 @@ describe("materials and orders", () => {
 		expect(emailJobs[0]?.data.message.to).toBe("sales@example.com");
 		expect(emailJobs[0]?.data.locals.lines[0]).toMatchObject({
 			name: "Cement",
-			quantity: "10.000",
+			quantity: "10",
 		});
 
 		const bare = await order(m, await supplier(false));

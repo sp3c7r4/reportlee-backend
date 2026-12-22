@@ -43,7 +43,8 @@ export const checkBodySchema = z.strictObject({
 		.string(M.PHOTO_REQUIRED)
 		.min(1, M.PHOTO_REQUIRED)
 		.max(300, M.PHOTO_INVALID),
-	location: location.nullish(),
+	/* @info - Required: a check in or out without a place is refused. A weak reading is still flagged, not refused. */
+	location: location,
 });
 export type CheckBody = z.infer<typeof checkBodySchema>;
 
