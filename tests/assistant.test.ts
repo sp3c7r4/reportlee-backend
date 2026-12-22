@@ -5,10 +5,11 @@
  * and the test environment has no key, which is itself the missing-key path. The drafting and
  * question paths are exercised live in the browser pass recorded in tasks.md.
  */
+import { askBodySchema } from "@/modules/assistant/assistant.schema";
 import "./helpers/auth";
+import { eq } from "drizzle-orm";
 import type { Hono } from "hono";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
 import { getDb } from "@/db/postgres.db";
 import { workspaces } from "@/modules/workspace/workspace.model";
 import { buildApp, call } from "./helpers/app";
@@ -108,13 +109,18 @@ describe("assistant", () => {
 		expect(res.status).toBe(400);
 	});
 
-	it("rejects a short question", async () => {
-		const res = await post(team.staffUser.id, "/assistant/ask", {
+	it("rejects an empty question and accepts a two letter greeting", async () => {
+		const empty = await post(team.staffUser.id, "/assistant/ask", {
 			workspaceId: String(team.workspace.id),
-			question: "?",
+			question: "   ",
 		});
+		expect(empty.status).toBe(400);
 
-		expect(res.status).toBe(400);
+		const hi = askBodySchema.safeParse({
+			workspaceId: String(team.workspace.id),
+			question: "hi",
+		});
+		expect(hi.success).toBe(true);
 	});
 
 	it("answers 404 for a Workspace the caller is not in", async () => {
