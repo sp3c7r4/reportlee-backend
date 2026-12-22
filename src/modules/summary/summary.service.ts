@@ -87,8 +87,7 @@ const monthLabel = (monthStart: string) =>
 	});
 
 /* @info - Report text is untrusted. The fence markers are removed from it, so no report can close its own fence early. */
-const defence = (text: string) =>
-	text.replaceAll("<<<", "").replaceAll(">>>", "");
+const defence = (text: string) => text.replace(/[<>]/g, "");
 const plain = (html: string) => htmlToText(sanitizeReportHtml(html)).trim();
 
 export class SummaryService {
