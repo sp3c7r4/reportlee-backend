@@ -100,7 +100,7 @@ export const dropReportObjects = async () => {
 	assertLocalTestDb();
 	await getDb().execute(
 		sql.raw(
-			`DROP TABLE IF EXISTS "report_comments", "report_events", "report_revisions", "reports", "reporting_periods", "workspace_schedules" CASCADE; ALTER TABLE IF EXISTS "workspaces" DROP CONSTRAINT IF EXISTS "workspaces_edit_window_chk"; ALTER TABLE IF EXISTS "workspaces" DROP COLUMN IF EXISTS "edit_window_minutes"; DROP TYPE IF EXISTS "schedule_cadence", "report_submission_status", "report_review_status", "report_event_kind" CASCADE`,
+			`DROP TABLE IF EXISTS "period_summaries", "report_comments", "report_events", "report_revisions", "reports", "reporting_periods", "workspace_schedules" CASCADE; ALTER TABLE IF EXISTS "workspaces" DROP CONSTRAINT IF EXISTS "workspaces_edit_window_chk"; ALTER TABLE IF EXISTS "workspaces" DROP COLUMN IF EXISTS "edit_window_minutes"; DROP TYPE IF EXISTS "schedule_cadence", "report_submission_status", "report_review_status", "report_event_kind" CASCADE`,
 		),
 	);
 };
@@ -109,7 +109,7 @@ export const dropSliceObjects = async () => {
 	await dropReportObjects();
 	await getDb().execute(
 		sql.raw(
-			`ALTER TABLE "users" DROP CONSTRAINT IF EXISTS "users_last_workspace_fk"; ALTER TABLE "users" DROP COLUMN IF EXISTS "last_workspace_id"; DROP TABLE IF EXISTS "audit_logs", "invitations", "memberships", "spaces", "workspaces" CASCADE; DROP TYPE IF EXISTS "membership_role", "invitation_status", "workspace_plan" CASCADE`,
+			`ALTER TABLE "users" DROP CONSTRAINT IF EXISTS "users_last_workspace_fk"; ALTER TABLE "users" DROP COLUMN IF EXISTS "last_workspace_id"; DROP TABLE IF EXISTS "attendance_records", "material_movements", "delivery_note_lines", "delivery_notes", "purchase_order_lines", "purchase_orders", "order_counters", "materials", "suppliers", "audit_logs", "invitations", "memberships", "spaces", "workspaces" CASCADE; DROP TYPE IF EXISTS "membership_role", "invitation_status", "workspace_plan" CASCADE`,
 		),
 	);
 };
