@@ -20,6 +20,7 @@ import { attendanceRecords } from "@/modules/attendance/attendance.model";
 import { audit_logs } from "@/modules/audit/audit-log.model";
 import { buildExport } from "@/modules/export/export.builder";
 import { memberships } from "@/modules/membership/membership.model";
+import { workspaces } from "@/modules/workspace/workspace.model";
 import { StorageService } from "@/services/storage.service";
 import { buildApp, call } from "./helpers/app";
 import { sessionFor } from "./helpers/auth";
@@ -340,6 +341,116 @@ describe("attendance", () => {
 			const ws = await createWorkspace(stranger.id);
 			await addMember(ws.id, stranger.id, "admin");
 			const res = await req(stranger.id, "GET", "/");
+			expect(res.status).toBe(404);
+		});
+	});
+
+	describe("corrections", () => {
+		const WHY = "Forgot to check out";
+		const patch = (userId: number, id: string, body: unknown) =>
+			req(userId, "PATCH", `/${id}`, body);
+		const shift = async () =>
+			(await checkIn(team.staffUser.id)).data.id as string;
+
+		it("lets an Admin correct a time and keeps the old value, reason and actor (AC4)", async () => {
+			const id = await shift();
+			const res = await patch(team.admin.id, id, {
+				checkInAt: "2026-10-28T08:00:00.000Z",
+				reason: WHY,
+			});
+			expect(res.status).toBe(200);
+			expect(res.data.checkInAt).toBe("2026-10-28T08:00:00.000Z");
+			expect(res.data.corrections).toHaveLength(1);
+			expect(res.data.corrections[0].reason).toBe(WHY);
+			expect(res.data.corrections[0].byName).not.toBe("");
+			expect(res.data.corrections[0].before).toEqual({
+				checkInAt: NOW,
+				checkOutAt: null,
+			});
+			const audits = await getDb().select().from(audit_logs);
+			expect(
+				audits.filter((a) => a.action === "attendance.corrected"),
+			).toHaveLength(1);
+			const list = await req(team.admin.id, "GET", "/");
+			expect(list.data.items[0].corrections[0].reason).toBe(WHY);
+		});
+
+		it("closes an open shift without inventing a check-out photo", async () => {
+			const id = await shift();
+			const res = await patch(team.admin.id, id, {
+				checkOutAt: NOW,
+				reason: WHY,
+			});
+			expect(res.data.open).toBe(false);
+			expect(res.data.outPhoto).toBe(false);
+		});
+
+		it("gives a Head and Staff 403 and changes nothing (AC5)", async () => {
+			const id = await shift();
+			for (const who of [team.headUser.id, team.staffUser.id]) {
+				const res = await patch(who, id, {
+					checkInAt: "2026-10-28T08:00:00.000Z",
+					reason: WHY,
+				});
+				expect(res.status).toBe(403);
+			}
+			const [row] = await getDb().select().from(attendanceRecords);
+			expect(row?.checkInAt.toISOString()).toBe(NOW);
+		});
+
+		it("refuses a bad body with 400 (AC5)", async () => {
+			const id = await shift();
+			const bad = [
+				{ checkInAt: "2026-10-28T08:00:00.000Z" },
+				{ reason: WHY },
+				{ checkInAt: "2026-10-28T10:00:00.000Z", reason: WHY },
+				{ checkOutAt: "2026-10-28T07:00:00.000Z", reason: WHY },
+				{ checkInAt: "yesterday", reason: WHY },
+				{ checkInAt: NOW, reason: "abc" },
+				{ checkInAt: NOW, reason: WHY, spaceId: "1" },
+			];
+			for (const body of bad) {
+				const res = await patch(team.admin.id, id, body);
+				expect(res.status, JSON.stringify(body)).toBe(400);
+			}
+		});
+
+		it("says which time is wrong", async () => {
+			const id = await shift();
+			const res = await patch(team.admin.id, id, {
+				checkOutAt: "2026-10-29T09:00:00.000Z",
+				reason: WHY,
+			});
+			expect(res.status).toBe(400);
+			expect(JSON.stringify(res)).toContain("checkOutAt");
+			expect(JSON.stringify(res)).toContain("cannot be in the future");
+		});
+
+		it("refuses a correction in a read-only Workspace", async () => {
+			const id = await shift();
+			await getDb()
+				.update(workspaces)
+				.set({ readOnly: true })
+				.where(eq(workspaces.id, team.workspace.id));
+			const res = await patch(team.admin.id, id, {
+				checkOutAt: NOW,
+				reason: WHY,
+			});
+			expect(res.status).toBe(403);
+		});
+
+		it("gives 404 for another Workspace's record", async () => {
+			const id = await shift();
+			const other = await createTeam();
+			const res = await call(
+				app,
+				"PATCH",
+				`/workspaces/${other.workspace.id}/attendance/${id}`,
+				{
+					headers: await sessionFor(other.admin.id),
+					body: { checkInAt: NOW, reason: WHY },
+				},
+			);
 			expect(res.status).toBe(404);
 		});
 	});

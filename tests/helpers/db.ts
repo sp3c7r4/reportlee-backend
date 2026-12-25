@@ -81,6 +81,7 @@ export const setupTestDb = async () => {
 	await applyMigration("0007_platform_audit.sql");
 	await applyMigration("0008_blog_posts.sql");
 	await applyMigration("0009_attendance.sql");
+	await applyMigration("0012_attendance_corrections.sql");
 	await applyMigration("0010_period_summaries.sql");
 	await applyMigration("0011_materials_orders.sql");
 };
@@ -109,7 +110,7 @@ export const dropSliceObjects = async () => {
 	await dropReportObjects();
 	await getDb().execute(
 		sql.raw(
-			`ALTER TABLE "users" DROP CONSTRAINT IF EXISTS "users_last_workspace_fk"; ALTER TABLE "users" DROP COLUMN IF EXISTS "last_workspace_id"; DROP TABLE IF EXISTS "attendance_records", "material_movements", "delivery_note_lines", "delivery_notes", "purchase_order_lines", "purchase_orders", "order_counters", "materials", "suppliers", "audit_logs", "invitations", "memberships", "spaces", "workspaces" CASCADE; DROP TYPE IF EXISTS "membership_role", "invitation_status", "workspace_plan" CASCADE`,
+			`ALTER TABLE "users" DROP CONSTRAINT IF EXISTS "users_last_workspace_fk"; ALTER TABLE "users" DROP COLUMN IF EXISTS "last_workspace_id"; DROP TABLE IF EXISTS "attendance_corrections", "attendance_records", "material_movements", "delivery_note_lines", "delivery_notes", "purchase_order_lines", "purchase_orders", "order_counters", "materials", "suppliers", "audit_logs", "invitations", "memberships", "spaces", "workspaces" CASCADE; DROP TYPE IF EXISTS "membership_role", "invitation_status", "workspace_plan" CASCADE`,
 		),
 	);
 };

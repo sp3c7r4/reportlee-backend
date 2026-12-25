@@ -25,6 +25,7 @@ export type AuditAction =
 	| "export.requested"
 	| "export.downloaded"
 	| "attendance.photo_viewed"
+	| "attendance.corrected"
 	| "material.created"
 	| "material.updated"
 	| "material.archived"

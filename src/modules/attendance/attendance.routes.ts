@@ -8,6 +8,7 @@ import { JwtService, ZodEngine } from "@/services";
 import { AttendanceController } from "./attendance.controller";
 import {
 	checkBodySchema,
+	correctionBodySchema,
 	listQuerySchema,
 	photoPresignSchema,
 	photoQuerySchema,
@@ -69,4 +70,13 @@ attendanceRouter.get(
 	requireMembership,
 	zodEngine.validate.query(photoQuerySchema),
 	controller.photo,
+);
+attendanceRouter.patch(
+	"/:id",
+	jwtService.validateToken,
+	requireCaller,
+	zodEngine.validate.params(recordParamSchema),
+	requireMembership,
+	zodEngine.validate.body(correctionBodySchema, { log: false }),
+	controller.correct,
 );

@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { getDb, getReader } from "@/db/postgres.db";
 import { CodedConflictError, CodedForbiddenError, FieldError } from "@/errors";
 import { isUniqueConstraintError } from "@/helpers/db.helper";
@@ -17,10 +17,13 @@ import {
 } from "./attendance.message";
 import {
 	type AttendanceRecordRow,
+	attendanceCorrections,
 	attendanceRecords,
+	type ShiftTimes,
 } from "./attendance.model";
 import {
 	type CheckBody,
+	type CorrectionBody,
 	type ListQuery,
 	type LocationBody,
 	PHOTO_TYPES,
@@ -44,6 +47,15 @@ export interface AttendanceDto {
 	flags: string[];
 	inLocation: { latitude: number; longitude: number; accuracy: number } | null;
 	outLocation: { latitude: number; longitude: number; accuracy: number } | null;
+	/** @info - False for a shift an Admin closed: there is no check-out photo to open. */
+	outPhoto: boolean;
+	corrections: CorrectionDto[];
+}
+export interface CorrectionDto {
+	byName: string;
+	reason: string;
+	at: string;
+	before: ShiftTimes;
 }
 export interface AttendanceRowDto extends AttendanceDto {
 	membershipId: string;
@@ -80,7 +92,46 @@ const toDto = (r: AttendanceRecordRow, spaceName: string): AttendanceDto => ({
 	flags: r.flags,
 	inLocation: place(r.checkInLat, r.checkInLng, r.checkInAccuracy),
 	outLocation: place(r.checkOutLat, r.checkOutLng, r.checkOutAccuracy),
+	outPhoto: r.checkOutPhotoKey !== null,
+	corrections: [],
 });
+
+/** @info - Adds each record's corrections, oldest first, in one query. */
+const withCorrections = async <T extends AttendanceDto>(
+	items: T[],
+): Promise<T[]> => {
+	if (items.length === 0) return items;
+	const found = await getReader()
+		.select({
+			c: attendanceCorrections,
+			first: users.firstName,
+			last: users.lastName,
+		})
+		.from(attendanceCorrections)
+		.innerJoin(
+			memberships,
+			eq(memberships.id, attendanceCorrections.actorMembershipId),
+		)
+		.innerJoin(users, eq(users.id, memberships.userId))
+		.where(
+			inArray(
+				attendanceCorrections.recordId,
+				items.map((i) => Number(i.id)),
+			),
+		)
+		.orderBy(asc(attendanceCorrections.id));
+	return items.map((item) => ({
+		...item,
+		corrections: found
+			.filter((x) => String(x.c.recordId) === item.id)
+			.map((x) => ({
+				byName: `${x.first ?? ""} ${x.last ?? ""}`.trim(),
+				reason: x.c.reason,
+				at: x.c.createdAt.toISOString(),
+				before: x.c.before,
+			})),
+	}));
+};
 
 const ownPrefix = (workspaceId: number, membershipId: number) =>
 	`reportlee/attendance/${workspaceId}/${membershipId}/`;
@@ -246,10 +297,11 @@ export class AttendanceService {
 			.where(where)
 			.orderBy(desc(attendanceRecords.id))
 			.limit(query.limit + 1);
-		return this.page(
+		const page = this.page(
 			rows.map((x) => toDto(x.r, x.space)),
 			query.limit,
 		);
+		return { ...page, items: await withCorrections(page.items) };
 	};
 
 	private page = <T extends { id: string }>(items: T[], limit: number) => ({
@@ -304,7 +356,7 @@ export class AttendanceService {
 			.where(where)
 			.orderBy(desc(attendanceRecords.id))
 			.limit(query.limit + 1);
-		return this.page(
+		const page = this.page(
 			rows.map(
 				(x): AttendanceRowDto => ({
 					...toDto(x.r, x.space),
@@ -314,6 +366,99 @@ export class AttendanceService {
 			),
 			query.limit,
 		);
+		return { ...page, items: await withCorrections(page.items) };
+	};
+
+	/**
+	 * @info - An Admin fixes a wrong time. The row is locked so the merged times are checked against
+	 * what is really there, and the old values are kept in the same transaction.
+	 */
+	correct = async (
+		caller: Caller,
+		id: number,
+		body: CorrectionBody,
+	): Promise<AttendanceRowDto> => {
+		if (caller.role !== "admin")
+			throw new CodedForbiddenError(
+				M.NOT_CORRECTOR,
+				ATTENDANCE_CODES.NOT_ADMIN,
+			);
+		await this.assertWritable(caller.workspaceId);
+		const now = Date.now();
+		await getDb().transaction(async (tx) => {
+			const [row] = await tx
+				.select()
+				.from(attendanceRecords)
+				.where(
+					and(
+						eq(attendanceRecords.id, id),
+						eq(attendanceRecords.workspaceId, caller.workspaceId),
+					),
+				)
+				.for("update");
+			if (!row) return throwNotFoundError(M.NOT_FOUND);
+			const checkInAt = body.checkInAt
+				? new Date(body.checkInAt)
+				: row.checkInAt;
+			const checkOutAt = body.checkOutAt
+				? new Date(body.checkOutAt)
+				: row.checkOutAt;
+			if (body.checkInAt && checkInAt.getTime() > now)
+				throw new FieldError({ checkInAt: M.TIME_FUTURE });
+			if (body.checkOutAt && checkOutAt && checkOutAt.getTime() > now)
+				throw new FieldError({ checkOutAt: M.TIME_FUTURE });
+			if (checkOutAt && checkOutAt < checkInAt)
+				throw new FieldError({ checkOutAt: M.OUT_BEFORE_IN });
+			await tx
+				.update(attendanceRecords)
+				.set({ checkInAt, checkOutAt })
+				.where(eq(attendanceRecords.id, id));
+			await tx.insert(attendanceCorrections).values({
+				workspaceId: caller.workspaceId,
+				recordId: id,
+				actorMembershipId: caller.membershipId,
+				reason: body.reason,
+				before: {
+					checkInAt: row.checkInAt.toISOString(),
+					checkOutAt: row.checkOutAt?.toISOString() ?? null,
+				},
+				after: {
+					checkInAt: checkInAt.toISOString(),
+					checkOutAt: checkOutAt?.toISOString() ?? null,
+				},
+			});
+			await this.audit.record(tx, {
+				workspaceId: caller.workspaceId,
+				actorMembershipId: caller.membershipId,
+				action: "attendance.corrected",
+				target: `attendance:${id}`,
+				summary: `Times corrected for record ${id}`,
+			});
+		});
+		const [found] = await getReader()
+			.select({
+				r: attendanceRecords,
+				space: spaces.name,
+				first: users.firstName,
+				last: users.lastName,
+			})
+			.from(attendanceRecords)
+			.innerJoin(spaces, eq(spaces.id, attendanceRecords.spaceId))
+			.innerJoin(
+				memberships,
+				eq(memberships.id, attendanceRecords.membershipId),
+			)
+			.innerJoin(users, eq(users.id, memberships.userId))
+			.where(eq(attendanceRecords.id, id));
+		if (!found) return throwNotFoundError(M.NOT_FOUND);
+		const [dto] = await withCorrections([
+			{
+				...toDto(found.r, found.space),
+				membershipId: String(found.r.membershipId),
+				personName: `${found.first ?? ""} ${found.last ?? ""}`.trim(),
+			},
+		]);
+		return dto as AttendanceRowDto;
 	};
 
 	/** @info - Owner, the Head of that Space, or an Admin. A look by anyone else is audited (spec). */

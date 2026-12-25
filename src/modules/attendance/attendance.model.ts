@@ -2,6 +2,7 @@ import {
 	doublePrecision,
 	index,
 	integer,
+	jsonb,
 	pgTable,
 	text,
 	timestamp,
@@ -46,3 +47,27 @@ export const attendanceRecords = pgTable(
 	],
 );
 export type AttendanceRecordRow = typeof attendanceRecords.$inferSelect;
+
+export type ShiftTimes = { checkInAt: string; checkOutAt: string | null };
+
+/** @info - Mirrors 0012_attendance_corrections.sql. Append only: nothing updates or deletes a row. */
+export const attendanceCorrections = pgTable(
+	"attendance_corrections",
+	{
+		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+		workspaceId: integer("workspace_id")
+			.notNull()
+			.references(() => workspaces.id),
+		recordId: integer("record_id")
+			.notNull()
+			.references(() => attendanceRecords.id),
+		actorMembershipId: integer("actor_membership_id")
+			.notNull()
+			.references(() => memberships.id),
+		reason: text("reason").notNull(),
+		before: jsonb("before").$type<ShiftTimes>().notNull(),
+		after: jsonb("after").$type<ShiftTimes>().notNull(),
+		createdAt: instant("created_at").defaultNow().notNull(),
+	},
+	(t) => [index("attendance_corrections_record").on(t.recordId, t.id)],
+);

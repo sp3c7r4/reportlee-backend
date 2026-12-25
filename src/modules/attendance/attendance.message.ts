@@ -15,6 +15,13 @@ export const ATTENDANCE_MESSAGES = {
 	NOT_REVIEWER: "Only a Head of Space or a Workspace Admin can see attendance.",
 	NOT_ADMIN: "Only a Workspace Admin can export attendance.",
 	READ_ONLY: "This Workspace is read-only, so nobody can check in.",
+	TIME_INVALID: "Choose a valid time.",
+	TIME_REQUIRED: "Change the check in or the check out time.",
+	TIME_FUTURE: "The time cannot be in the future.",
+	OUT_BEFORE_IN: "Check out must not be before check in.",
+	REASON_REQUIRED: "Say why, in 5 characters or more.",
+	REASON_TOO_LONG: "Use 500 characters or fewer.",
+	NOT_CORRECTOR: "Only a Workspace Admin can correct attendance.",
 	NOT_FOUND: "Not found.",
 } as const;
 
@@ -22,4 +29,5 @@ export const ATTENDANCE_CODES = {
 	ALREADY_OPEN: "ALREADY_OPEN",
 	NOTHING_OPEN: "NOTHING_OPEN",
 	NOT_REVIEWER: "NOT_REVIEWER",
+	NOT_ADMIN: "NOT_ADMIN",
 } as const;

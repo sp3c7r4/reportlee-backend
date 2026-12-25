@@ -5,6 +5,7 @@ import { validatedBody } from "@/helpers/validated";
 import type { Caller } from "@/modules/membership/membership.service";
 import type {
 	CheckBody,
+	CorrectionBody,
 	ListQuery,
 	PhotoPresignBody,
 	PhotoQuery,
@@ -64,6 +65,18 @@ export class AttendanceController {
 		sendSuccessResponse(
 			c,
 			await this.service.review(caller(c), valid<ListQuery>(c, "query")),
+			StatusCodes.OK,
+			quiet,
+		);
+
+	correct = async (c: Context) =>
+		sendSuccessResponse(
+			c,
+			await this.service.correct(
+				caller(c),
+				Number(valid<{ id: string }>(c, "param").id),
+				validatedBody<CorrectionBody>(c),
+			),
 			StatusCodes.OK,
 			quiet,
 		);

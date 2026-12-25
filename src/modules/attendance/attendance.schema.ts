@@ -67,6 +67,29 @@ export const listQuerySchema = z
 	});
 export type ListQuery = z.infer<typeof listQuerySchema>;
 
+const moment = z.iso.datetime({ offset: true, error: M.TIME_INVALID });
+
+/** @info - Times only. A photo or a place is evidence and is never edited. */
+export const correctionBodySchema = z
+	.strictObject({
+		checkInAt: moment.optional(),
+		checkOutAt: moment.optional(),
+		reason: z
+			.string(M.REASON_REQUIRED)
+			.trim()
+			.min(5, M.REASON_REQUIRED)
+			.max(500, M.REASON_TOO_LONG),
+	})
+	.superRefine((v, ctx) => {
+		if (!v.checkInAt && !v.checkOutAt)
+			ctx.addIssue({
+				code: "custom",
+				path: ["checkInAt"],
+				message: M.TIME_REQUIRED,
+			});
+	});
+export type CorrectionBody = z.infer<typeof correctionBodySchema>;
+
 export const recordParamSchema = z.object({ wsId: idString, id: idString });
 export const photoQuerySchema = z.object({
 	side: z.enum(["in", "out"], "Choose in or out."),
